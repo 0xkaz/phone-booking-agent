@@ -31,6 +31,8 @@ export interface Menu {
 
 export interface ShopConfig {
   name: string;
+  /** The shop's own number, shown when a call cannot be answered. */
+  phone: string;
   timeZone: string;
   hours: OpenPeriod[];
   closedDates: string[];
@@ -42,6 +44,9 @@ export interface ShopConfig {
   holdMinutes: number;
   minLeadMinutes: number;
   maxDaysAhead: number;
+  /** Calls are billed by the minute, so both of these cap the cost. */
+  maxCallMinutes: number;
+  maxCallsPerDay: number;
 }
 
 /** Returns what is wrong with a config, or null when it is usable. */
@@ -53,6 +58,12 @@ export function configProblem(config: ShopConfig): string | null {
   if (!(config.minLeadMinutes >= 0)) return "minLeadMinutes must not be negative";
   if (!Number.isInteger(config.maxDaysAhead) || config.maxDaysAhead < 0) {
     return "maxDaysAhead must be a whole number";
+  }
+  if (!(config.maxCallMinutes >= 1 && config.maxCallMinutes <= 60)) {
+    return "maxCallMinutes must be between 1 and 60";
+  }
+  if (!Number.isInteger(config.maxCallsPerDay) || config.maxCallsPerDay < 0) {
+    return "maxCallsPerDay must be a whole number";
   }
   const staffIds = new Set(config.staff.map((s) => s.id));
   if (staffIds.size !== config.staff.length) return "staff ids are not unique";

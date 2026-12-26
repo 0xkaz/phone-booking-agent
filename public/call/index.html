@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>電話で予約</title>
+    <link rel="stylesheet" href="/call/call.css" />
+    <script type="module" src="/call/call.js"></script>
+  </head>
+  <body data-state="loading">
+    <main>
+      <h1 id="shop">&nbsp;</h1>
+      <p id="status" role="status">&nbsp;</p>
+      <p id="timer" hidden></p>
+
+      <p id="intro">AI が声で予約・変更・取り消しを承ります。通話は録音されます。</p>
+      <p id="fallback" hidden>お急ぎの方は <a id="phone"></a> へお電話ください。</p>
+
+      <div class="controls">
+        <button id="mute" type="button" aria-pressed="false" hidden>消音</button>
+        <button id="call" type="button" disabled>電話をかける</button>
+        <button id="hangup" type="button" hidden>電話を切る</button>
+      </div>
+    </main>
+  </body>
+</html>
