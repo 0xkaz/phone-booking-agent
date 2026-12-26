@@ -6,10 +6,26 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "phone-booking-agent.0xkaz.com", "custom_domain": true }],
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": ["/c/*"]
+  },
   "durable_objects": {
     "bindings": [{ "name": "SHOP", "class_name": "Shop" }]
   },
   "exports": {
     "Shop": { "type": "durable-object", "storage": "sqlite" }
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "phone-booking-agent",
+      "database_id": "aaf8e1aa-b910-4c2c-9080-d4a67295fa3a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": { "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket" },
+  "secrets": { "required": ["SONIOX_API_KEY"] }
 }

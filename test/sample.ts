@@ -10,6 +10,7 @@ const everyDayButMonday = [0, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: 
 
 export const sampleShop: ShopConfig = {
   name: "Sample Salon",
+  phone: "03-0000-0000",
   timeZone: "Asia/Tokyo",
   hours: everyDayButMonday,
   closedDates: ["2027-01-20"],
@@ -34,6 +35,8 @@ export const sampleShop: ShopConfig = {
   holdMinutes: 5,
   minLeadMinutes: 60,
   maxDaysAhead: 60,
+  maxCallMinutes: 10,
+  maxCallsPerDay: 50,
 };
 
 export const hanako = { name: "サトウ ハナコ", phone: "090-0000-0001" };

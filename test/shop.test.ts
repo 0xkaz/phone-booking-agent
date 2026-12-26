@@ -1,4 +1,4 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { evictDurableObject } from "cloudflare:test";
 import { expect, it } from "vitest";
 import { addDays, toLocal, weekday } from "../src/booking/time";
@@ -40,6 +40,3 @@ it("refuses to work before setup and reports config mistakes", async () => {
   expect(await shop.getConfig()).toBeNull();
 });
 
-it("exposes nothing over HTTP yet", async () => {
-  expect((await exports.default.fetch("https://example.com/")).status).toBe(404);
-});

@@ -47,6 +47,26 @@ const MIGRATIONS = [
     count INTEGER NOT NULL
   );
   `,
+  `
+  CREATE TABLE calls (
+    id TEXT PRIMARY KEY,
+    line TEXT NOT NULL,
+    caller_number TEXT,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    end_reason TEXT,
+    interaction_id TEXT
+  );
+  CREATE INDEX calls_by_start ON calls (started_at);
+  CREATE TABLE call_entries (
+    call_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    speaker TEXT NOT NULL CHECK (speaker IN ('caller', 'agent', 'tool')),
+    text TEXT NOT NULL,
+    PRIMARY KEY (call_id, seq)
+  );
+  `,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {

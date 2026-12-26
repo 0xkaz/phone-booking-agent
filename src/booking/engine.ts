@@ -1,6 +1,6 @@
 import { configProblem, type Menu, type OpenPeriod, type Phase, type ShopConfig, type Staff } from "./config";
 import { normalizeName, normalizePhone, sameName } from "./customer";
-import { migrate } from "./schema";
+import { migrate } from "../schema";
 import {
   SLOT_MINUTES,
   SLOT_MS,
@@ -210,6 +210,15 @@ export class BookingEngine {
         row.id,
       );
       return ok(toBooking(this.byId(row.id)!, config));
+    });
+  }
+
+  /** Frees whatever a finished call was still holding. */
+  releaseHold(callId: string): void {
+    this.storage.transactionSync(() => {
+      const held = "SELECT id FROM bookings WHERE status = 'held' AND call_id = ?";
+      this.sql.exec(`DELETE FROM claims WHERE booking_id IN (${held})`, callId);
+      this.sql.exec("DELETE FROM bookings WHERE status = 'held' AND call_id = ?", callId);
     });
   }
 
