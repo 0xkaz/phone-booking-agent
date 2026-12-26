@@ -1,0 +1,94 @@
+import { DAY_MINUTES, SLOT_MINUTES, isDate, isTimeZone, parseTime } from "./time";
+
+export interface OpenPeriod {
+  /** 0 is Sunday. */
+  weekday: number;
+  /** "HH:mm", on a slot boundary. */
+  open: string;
+  close: string;
+}
+
+/** While a "wait" phase runs, the staff member is free and the customer is still in the shop. */
+export interface Phase {
+  kind: "active" | "wait";
+  slots: number;
+}
+
+export interface Staff {
+  id: string;
+  name: string;
+  /** Omitted: works whenever the shop is open. */
+  hours?: OpenPeriod[];
+}
+
+export interface Menu {
+  id: string;
+  name: string;
+  phases: Phase[];
+  /** Omitted: every staff member can do it. */
+  staffIds?: string[];
+}
+
+export interface ShopConfig {
+  name: string;
+  timeZone: string;
+  hours: OpenPeriod[];
+  closedDates: string[];
+  staff: Staff[];
+  menus: Menu[];
+  /** Lets another customer be served during a "wait" phase. */
+  allowOverlap: boolean;
+  /** How long a held slot stays reserved without being confirmed. */
+  holdMinutes: number;
+  minLeadMinutes: number;
+  maxDaysAhead: number;
+}
+
+/** Returns what is wrong with a config, or null when it is usable. */
+export function configProblem(config: ShopConfig): string | null {
+  if (!config.name.trim()) return "name is empty";
+  if (!isTimeZone(config.timeZone)) return "timeZone is unknown";
+  if (!config.closedDates.every(isDate)) return "closedDates has an invalid date";
+  if (!(config.holdMinutes > 0)) return "holdMinutes must be positive";
+  if (!(config.minLeadMinutes >= 0)) return "minLeadMinutes must not be negative";
+  if (!Number.isInteger(config.maxDaysAhead) || config.maxDaysAhead < 0) {
+    return "maxDaysAhead must be a whole number";
+  }
+  const staffIds = new Set(config.staff.map((s) => s.id));
+  if (staffIds.size !== config.staff.length) return "staff ids are not unique";
+  if (new Set(config.menus.map((m) => m.id)).size !== config.menus.length) {
+    return "menu ids are not unique";
+  }
+  for (const hours of [config.hours, ...config.staff.map((s) => s.hours ?? [])]) {
+    if (!hours.every(isPeriod)) return "hours has an invalid period";
+  }
+  for (const menu of config.menus) {
+    const { phases } = menu;
+    if (!phases.every((p) => Number.isInteger(p.slots) && p.slots > 0)) {
+      return `menu ${menu.id} has an invalid phase`;
+    }
+    if (phases[0]?.kind !== "active" || phases.at(-1)?.kind !== "active") {
+      return `menu ${menu.id} must start and end with an active phase`;
+    }
+    if (menu.staffIds && !menu.staffIds.every((id) => staffIds.has(id))) {
+      return `menu ${menu.id} names an unknown staff member`;
+    }
+  }
+  return null;
+}
+
+function isPeriod(period: OpenPeriod): boolean {
+  const open = parseTime(period.open);
+  const close = parseTime(period.close);
+  return (
+    Number.isInteger(period.weekday) &&
+    period.weekday >= 0 &&
+    period.weekday <= 6 &&
+    open !== null &&
+    close !== null &&
+    open < close &&
+    close <= DAY_MINUTES &&
+    open % SLOT_MINUTES === 0 &&
+    close % SLOT_MINUTES === 0
+  );
+}
