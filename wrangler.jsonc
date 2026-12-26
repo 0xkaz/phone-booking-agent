@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "phone-booking-agent.0xkaz.com", "custom_domain": true }],
+  // A route, not a custom domain: the zone is at its limit of custom domains. It needs a proxied DNS record for the host.
+  "routes": [{ "pattern": "phone-booking-agent.0xkaz.com/*", "zone_name": "0xkaz.com" }],
   "observability": { "enabled": true },
   "assets": {
     "directory": "./public/",
