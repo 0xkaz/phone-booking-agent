@@ -60,8 +60,7 @@ const subscribe = (endpoint: string, email: string) =>
     .run();
 
 beforeAll(async () => {
-  await prepare();
-  await env.DB.prepare("INSERT INTO admins (email) VALUES ('owner@example.com')").run();
+  await prepare("owner@example.com");
   await subscribe("https://push.example/current", "owner@example.com");
   await subscribe("https://push.example/gone", "owner@example.com");
   await subscribe("https://push.example/removed-admin", "former@example.com");

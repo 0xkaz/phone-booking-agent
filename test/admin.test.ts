@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { addDays, toLocal, weekday } from "../src/booking/time";
 import { CallLog } from "../src/call/log";
-import { addShop, prepare } from "./database";
+import { addShop, prepare, setAdmins } from "./database";
 import { hanako, sampleShop } from "./sample";
 
 const ORIGIN = "https://shop.example";
@@ -48,9 +48,8 @@ const api = async (method: string, path: string, body?: unknown) => {
 };
 
 beforeAll(async () => {
-  await prepare();
+  await prepare(ADMIN);
   await addShop("salon", "admin-token-0123456789", { ...sampleShop, closedDates: [] });
-  await env.DB.prepare("INSERT INTO admins (email) VALUES (?)").bind(ADMIN).run();
   session = cookieOf(await logIn(), "__Host-session")!;
   vi.restoreAllMocks();
   await api("GET", "/me"); // Opens the shop with its first settings.
@@ -113,7 +112,7 @@ it("keeps data from people who are not signed in, and from other sites", async (
 });
 
 it("ends a session on logout, and closes the screens to a removed admin", async () => {
-  await env.DB.prepare("INSERT INTO admins (email) VALUES ('second@example.com')").run();
+  await setAdmins(`${ADMIN}, Second@example.com\n`);
   const enter = async () => cookieOf(await logIn({ email: "second@example.com" }), "__Host-session")!;
   const status = async (cookie: string) => (await send("/api/me", { headers: { Cookie: cookie } })).status;
 
@@ -123,7 +122,7 @@ it("ends a session on logout, and closes the screens to a removed admin", async 
   expect(await status(first)).toBe(401);
 
   const second = await enter();
-  await env.DB.prepare("DELETE FROM admins WHERE email = 'second@example.com'").run();
+  await setAdmins(ADMIN);
   expect(await status(second)).toBe(403);
 });
 

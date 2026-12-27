@@ -26,7 +26,7 @@ async function endReason(response: Response): Promise<string> {
 }
 
 beforeAll(async () => {
-  await prepare();
+  await prepare("admin@example.com");
   caller = await signIn("caller@example.com");
   await addShop("page-shop", TOKEN);
   await addShop("full-shop", "full-token-0123456789", { ...sampleShop, maxCallsPerDay: 0 });
@@ -74,7 +74,6 @@ it("places calls only for people who are signed in", async () => {
 it("allows an account three served calls a day, and an admin any number", async () => {
   const somebody = await signIn("somebody@example.com");
   const admin = await signIn("admin@example.com");
-  await env.DB.prepare("INSERT INTO admins (email) VALUES ('admin@example.com')").run();
   const shop = env.SHOP.getByName("page-shop");
   const callsLeft = async (cookie: string) => {
     const page = (await (await get(`/c/${TOKEN}/shop`, { Cookie: cookie })).json()) as { account: { callsLeft: number } };

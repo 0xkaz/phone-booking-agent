@@ -1,3 +1,5 @@
+import { adminEmails } from "./admins";
+
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SESSION_COOKIE = "__Host-session";
@@ -106,10 +108,7 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
     await env.SHOP.getByName(calendarOf).connectCalendar(email, refresh_token);
     return goBack(next, null);
   }
-  if (next === ADMIN_PAGE) {
-    const admin = await env.DB.prepare("SELECT 1 FROM admins WHERE email = ?").bind(email).first();
-    if (!admin) return goBack(next, "not_allowed");
-  }
+  if (next === ADMIN_PAGE && !(await adminEmails(env)).has(email)) return goBack(next, "not_allowed");
 
   const token = randomToken();
   const now = Date.now();
@@ -133,12 +132,10 @@ export interface User {
 export async function signedIn(request: Request, env: Env): Promise<User | null> {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  const row = await env.DB.prepare(
-    "SELECT s.email, a.email IS NOT NULL AS admin FROM sessions s LEFT JOIN admins a ON a.email = s.email WHERE s.token_hash = ? AND s.expires_at > ?",
-  )
+  const email = await env.DB.prepare("SELECT email FROM sessions WHERE token_hash = ? AND expires_at > ?")
     .bind(await hash(token), Date.now())
-    .first<{ email: string; admin: number }>();
-  return row && { email: row.email, admin: row.admin === 1 };
+    .first<string>("email");
+  return email === null ? null : { email, admin: (await adminEmails(env)).has(email) };
 }
 
 export async function logOut(request: Request, env: Env): Promise<Response> {

@@ -37,6 +37,11 @@
   // Keys shared by all services of the account. They are read with `await env.NAME.get()`.
   "secrets_store_secrets": [
     {
+      "binding": "ADMIN_EMAILS",
+      "store_id": "1b8c5d7f699e421b8d918c781890ea0d",
+      "secret_name": "DEMO2027_ADMIN_EMAILS"
+    },
+    {
       "binding": "SHARED_GOOGLE_CLIENT_ID",
       "store_id": "1b8c5d7f699e421b8d918c781890ea0d",
       "secret_name": "DEMO2027_GOOGLE_CLIENT_ID"

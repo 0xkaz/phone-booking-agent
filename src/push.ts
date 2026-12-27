@@ -1,3 +1,5 @@
+import { adminEmails } from "./admin/admins";
+
 /** Web Push: notifications to a browser that has asked for them, even while it is closed. */
 
 export interface PushSubscription {
@@ -41,13 +43,23 @@ export function publicKey(env: Env): string | null {
 
 /** Notifies every admin's subscribed browsers, and forgets those that have unsubscribed. */
 export async function notifyAdmins(notice: Notice, env: Env): Promise<void> {
-  const { results } = await env.DB.prepare(
-    "SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN admins a ON a.email = p.email",
-  ).all<{ endpoint: string; p256dh: string; auth: string }>();
+  const [{ results }, admins] = await Promise.all([
+    env.DB.prepare("SELECT endpoint, p256dh, auth, email FROM push_subscriptions").all<{
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+      email: string;
+    }>(),
+    adminEmails(env),
+  ]);
   await Promise.all(
-    results.map(({ endpoint, ...keys }) =>
-      push({ endpoint, keys }, notice, env).catch((error: unknown) => console.error("could not notify", error)),
-    ),
+    results
+      .filter(({ email }) => admins.has(email))
+      .map(({ endpoint, p256dh, auth }) =>
+        push({ endpoint, keys: { p256dh, auth } }, notice, env).catch((error: unknown) =>
+          console.error("could not notify", error),
+        ),
+      ),
   );
 }
 
