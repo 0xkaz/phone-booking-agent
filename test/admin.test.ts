@@ -23,7 +23,7 @@ async function logIn(claims: Record<string, unknown> = {}, next = "/admin/") {
   const google = new URL(start.headers.get("Location")!);
   const payload = {
     iss: "https://accounts.google.com",
-    aud: "sample-client",
+    aud: "login-client",
     exp: Date.now() / 1000 + 600,
     nonce: google.searchParams.get("nonce"),
     email: ADMIN,
@@ -210,14 +210,16 @@ it("subscribes a browser to notifications only when a first one gets through", a
 it("connects a calendar only for an admin who granted everything, and never at login", async () => {
   const login = new URL((await send("/auth/login")).headers.get("Location")!);
   expect(login.searchParams.get("scope")).toBe("openid email");
+  expect(login.searchParams.get("client_id")).toBe("login-client");
   expect((await send("/api/shops/salon/calendar/connect")).status).toBe(401);
 
   const finish = async (answer: Record<string, unknown>, cookie = session) => {
     const start = await send("/api/shops/salon/calendar/connect", { headers: { Cookie: session } });
     const google = new URL(start.headers.get("Location")!);
+    expect(google.searchParams.get("client_id")).toBe("calendar-client");
     const claims = {
       iss: "https://accounts.google.com",
-      aud: "sample-client",
+      aud: "calendar-client",
       exp: Date.now() / 1000 + 600,
       nonce: google.searchParams.get("nonce"),
       email: "calendars@example.com",

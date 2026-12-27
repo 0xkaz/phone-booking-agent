@@ -13,6 +13,8 @@ declare module "vitest" {
 /** Creates the tables and the shared keys. */
 export async function prepare(): Promise<void> {
   await applyD1Migrations(env.DB, inject("migrations"));
+  await setSharedKey(env.SHARED_GOOGLE_CLIENT_ID, "login-client");
+  await setSharedKey(env.SHARED_GOOGLE_CLIENT_SECRET, "sample");
   await setSharedKey(env.SHARED_SONIOX_API_KEY, "sample");
 }
 

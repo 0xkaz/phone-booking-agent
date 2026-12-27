@@ -47,7 +47,7 @@ export class GoogleError extends Error {
   }
 }
 
-/** The owner withdrew access, or it expired. Only connecting again helps. */
+/** The owner withdrew access, it expired, or it was given to another OAuth client. Only connecting again helps. */
 export class AccessLost extends Error {}
 
 export class GoogleCalendar {
@@ -157,7 +157,7 @@ export class GoogleCalendar {
     });
     if (!response.ok) {
       const detail = await response.text();
-      if (detail.includes("invalid_grant")) throw new AccessLost("the calendar access was withdrawn or has expired");
+      if (/invalid_grant|unauthorized_client/.test(detail)) throw new AccessLost(`google refused the access: ${detail.slice(0, 300)}`);
       throw new GoogleError(response.status, detail);
     }
     const { access_token, expires_in } = await response.json<{ access_token: string; expires_in: number }>();

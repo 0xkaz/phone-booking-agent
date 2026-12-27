@@ -5,6 +5,20 @@ const LOGIN_COOKIE = "__Host-login";
 const SESSION_SECONDS = 14 * 24 * 60 * 60;
 const LOGIN_SECONDS = 10 * 60;
 
+/** An OAuth client registered with Google. */
+interface Client {
+  id: string;
+  secret: string;
+}
+
+/** Shared by several services, so it must only ask who somebody is. */
+async function loginClient(env: Env): Promise<Client> {
+  const [id, secret] = await Promise.all([env.SHARED_GOOGLE_CLIENT_ID.get(), env.SHARED_GOOGLE_CLIENT_SECRET.get()]);
+  return { id, secret };
+}
+
+const calendarClient = (env: Env): Client => ({ id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET });
+
 const cookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
 
@@ -20,27 +34,28 @@ const ADMIN_PAGE = "/admin/";
 const RETURN_PATH = /^\/(?:admin\/|c\/[\w-]{20,64})$/;
 
 /** Sends the browser to Google, to return to the path in `next`. */
-export function startLogin(url: URL, env: Env): Response {
+export async function startLogin(url: URL, env: Env): Promise<Response> {
   const next = url.searchParams.get("next") ?? ADMIN_PAGE;
   if (!RETURN_PATH.test(next)) return new Response("Bad request", { status: 400 });
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return goBack(next, "not_ready");
-  return askGoogle(url, env, next, { scope: "openid email", prompt: "select_account" });
+  const client = await loginClient(env).catch((error: unknown) => console.error("no OAuth client for login", error));
+  if (!client) return goBack(next, "not_ready");
+  return askGoogle(url, client, next, { scope: "openid email", prompt: "select_account" });
 }
 
 /** Asks an admin for lasting access to the calendars of a shop. Kept apart from login, which must not ask for them. */
 export function startCalendar(url: URL, shopId: string, env: Env): Response {
-  return askGoogle(url, env, `${CALENDAR_PURPOSE}${shopId}`, {
+  return askGoogle(url, calendarClient(env), `${CALENDAR_PURPOSE}${shopId}`, {
     scope: ["openid", "email", ...CALENDAR_SCOPES].join(" "),
     prompt: "consent select_account",
     access_type: "offline",
   });
 }
 
-function askGoogle(url: URL, env: Env, purpose: string, request: Record<string, string>): Response {
+function askGoogle(url: URL, client: Client, purpose: string, request: Record<string, string>): Response {
   const state = randomToken();
   const nonce = randomToken();
   const query = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID,
+    client_id: client.id,
     redirect_uri: `${url.origin}/auth/callback`,
     response_type: "code",
     state,
@@ -64,14 +79,15 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
   const code = url.searchParams.get("code");
   if (!state || !nonce || !code || url.searchParams.get("state") !== state) return goBack(next, "failed");
   const calendarOf = next.startsWith(CALENDAR_PURPOSE) ? next.slice(CALENDAR_PURPOSE.length) : null;
+  const client = calendarOf === null ? await loginClient(env) : calendarClient(env);
 
   const answer = await fetch(TOKEN_URL, {
     method: "POST",
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
+      client_id: client.id,
+      client_secret: client.secret,
       redirect_uri: `${url.origin}/auth/callback`,
     }),
   });
@@ -80,7 +96,7 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
     return goBack(next, "failed");
   }
   const { id_token, refresh_token, scope } = await answer.json<Partial<Record<string, string>>>();
-  const email = id_token ? verifiedEmail(id_token, env.GOOGLE_CLIENT_ID, nonce) : null;
+  const email = id_token ? verifiedEmail(id_token, client.id, nonce) : null;
   if (!email) return goBack(next, "failed");
   if (calendarOf !== null) {
     // Google lets people untick single permissions.
