@@ -1,4 +1,5 @@
 import type { ShopConfig } from "../src/booking/config";
+import type { CalendarStatus } from "../src/calendar/status";
 import type { Block, Booking, NewBlock } from "../src/booking/types";
 import type { CallEntry, CallRecord, Message } from "../src/call/records";
 
@@ -14,6 +15,9 @@ export interface Day {
 }
 export type CallSummary = CallRecord & { bookings: Booking[]; messages: Message[] };
 export type CallDetail = CallSummary & { entries: CallEntry[] };
+
+/** null: no Google account is connected. */
+export type CalendarState = (CalendarStatus & { calendars: { id: string; name: string }[] }) | null;
 
 export class ApiError extends Error {
   constructor(

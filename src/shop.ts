@@ -12,6 +12,7 @@ import type {
   OpeningsQuery,
   Result,
 } from "./booking/types";
+import { CalendarSync } from "./calendar/sync";
 import { CallLog } from "./call/log";
 import { noticeOf } from "./call/notice";
 import { CallSession } from "./call/session";
@@ -29,11 +30,13 @@ export const CALLER_IS_ADMIN = "X-Caller-Is-Admin";
 export class Shop extends DurableObject<Env> {
   private readonly engine: BookingEngine;
   private readonly log: CallLog;
+  private readonly calendar: CalendarSync;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.engine = new BookingEngine(ctx.storage);
     this.log = new CallLog(ctx.storage);
+    this.calendar = new CalendarSync(ctx.storage, this.engine, env);
   }
 
   /** Applies the first config of a new shop, or the parts an old one does not have yet, and returns the one in use. */
@@ -55,16 +58,17 @@ export class Shop extends DurableObject<Env> {
     return this.engine.hold(request);
   }
   confirm(request: ConfirmRequest) {
-    return this.engine.confirm(request);
+    return this.synced(this.engine.confirm(request));
   }
   lookup(request: LookupRequest) {
     return this.engine.lookup(request);
   }
-  change(request: ChangeRequest) {
-    return this.engine.change(request);
+  async change(request: ChangeRequest) {
+    await this.calendar.lastLook();
+    return this.synced(this.engine.change(request));
   }
   cancel(bookingId: string) {
-    return this.engine.cancel(bookingId);
+    return this.synced(this.engine.cancel(bookingId));
   }
   listBookings(fromDate: string, toDate: string) {
     return this.engine.listBookings(fromDate, toDate);
@@ -76,14 +80,57 @@ export class Shop extends DurableObject<Env> {
     return this.engine.removeBlock(blockId);
   }
   /** A booking the shop enters itself. */
-  addBooking(request: Omit<HoldRequest, "callId"> & Omit<ConfirmRequest, "holdId">): Result<Booking> {
+  async addBooking(
+    request: Omit<HoldRequest, "callId"> & Omit<ConfirmRequest, "holdId">,
+  ): Promise<Result<Booking>> {
+    await this.calendar.lastLook();
     const callId = `staff-${crypto.randomUUID()}`;
     const hold = this.engine.hold({ ...request, callId });
     if (!hold.ok) return hold;
     const booking = this.engine.confirm({ ...request, holdId: hold.value.holdId });
     this.engine.releaseHold(callId);
-    return booking;
+    return this.synced(booking);
   }
+  /** Brings the calendars up to date after a booking has changed, without waiting for it. */
+  private synced<T>(result: Result<T>): Result<T> {
+    if (result.ok) this.ctx.waitUntil(this.calendar.sync());
+    return result;
+  }
+
+  connectCalendar(email: string, refreshToken: string) {
+    return this.calendar.connect(email, refreshToken);
+  }
+  disconnectCalendar() {
+    return this.calendar.disconnect();
+  }
+  /** The connection and the calendars to choose from, or null when not connected. */
+  async getCalendar() {
+    if (!this.calendar.status()) return null;
+    const calendars = await this.calendar.calendars().catch((error: unknown) => {
+      console.error("could not list calendars", error);
+      return [];
+    });
+    const status = this.calendar.status();
+    return status && { ...status, calendars };
+  }
+  async linkCalendars(links: unknown): Promise<Result<null>> {
+    const staff = this.engine.getConfig()?.staff ?? [];
+    const chosen = Object.entries(links ?? {}).filter(([, id]) => id !== "");
+    const known = new Set((await this.calendar.calendars()).map((c) => c.id));
+    if (!chosen.every(([staffId, id]) => staff.some((s) => s.id === staffId) && known.has(id as string))) {
+      return { ok: false, error: "invalid_input" };
+    }
+    await this.calendar.link(Object.fromEntries(chosen) as Record<string, string>);
+    return { ok: true, value: null };
+  }
+  async syncCalendar() {
+    await this.calendar.sync();
+    return this.calendar.status();
+  }
+  override async alarm(): Promise<void> {
+    await this.calendar.sync();
+  }
+
   getDay(date: string) {
     const bookings = this.engine.listBookings(date, date);
     const blocks = this.engine.listBlocks(date);
@@ -149,7 +196,9 @@ export class Shop extends DurableObject<Env> {
       this.log.end(callId, "caller_hung_up");
       return;
     }
-    const tools = new BookingTools(this.engine, this.log, callId, line.callerNumber);
+    const tools = new BookingTools(this.engine, this.log, callId, line.callerNumber, () =>
+      this.calendar.lastLook(),
+    );
     const session = new CallSession({
       callId,
       config,
@@ -159,6 +208,7 @@ export class Shop extends DurableObject<Env> {
       log: this.log,
       onEnd: () => {
         this.engine.releaseHold(callId);
+        if (tools.changes.length > 0) this.ctx.waitUntil(this.calendar.sync());
         const notice = noticeOf(config, callId, tools.changes);
         if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
       },

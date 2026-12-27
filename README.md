@@ -20,7 +20,7 @@ Shops, people and phone numbers in the pictures and examples are sample data.
 | Common questions and callbacks | Done |
 | Login, call limits and usage log | Done |
 | Notifications of new bookings and messages | Done |
-| Google Calendar sync | Next |
+| Google Calendar sync, both ways | Done |
 | Phone number entry point and call transfer | Planned |
 
 ## Architecture
@@ -41,7 +41,7 @@ flowchart LR
   end
   omnio["Soniox Omnio<br/>listens, thinks, speaks"]
   google["Google login"]
-  calendar["Google Calendar<br/>(planned)"]
+  calendar["Google Calendar<br/>one per staff member"]
 
   caller <-->|"WebSocket: sound"| worker
   owner -->|HTTPS| worker
@@ -53,7 +53,7 @@ flowchart LR
   session -->|"booking tools"| engine
   engine --- db
   phone -.- worker
-  engine -.- calendar
+  engine <-->|"bookings, busy time"| calendar
 ```
 
 - The AI only relays what the caller wants. The booking engine decides what is free, in code.
@@ -104,7 +104,7 @@ At `/admin/`, for Google accounts registered as admins (`admin/`, React).
 
 ![Usage by account and by call](docs/images/admin-usage.png)
 
-**Settings** (設定). Opening hours, staff, menus and their phases, limits, and notifications.
+**Settings** (設定). Opening hours, staff, menus and their phases, limits, notifications, and the Google calendar of each staff member.
 
 ![Settings](docs/images/admin-settings.png)
 
@@ -144,9 +144,18 @@ Each shop is one Durable Object (`src/shop.ts`) with its own SQLite database, so
 - **Change.** The move happens in one step. If the new time is taken, the old booking stays.
 - **Matching a caller.** `lookup` needs the phone number, the name and the start time to all match. It does not say which was wrong and stops after three misses in a call. `change` and `cancel` need the booking id that only `confirm` and `lookup` return.
 - **Names** are stored as katakana readings, because speech gives a sound and not a spelling.
-- **Blocks** close time for one staff member or the whole shop. Calendar events will be stored as blocks.
+- **Blocks** close time for one staff member or the whole shop. Plans in a linked Google calendar are stored as blocks.
 
 Times in requests and results are on the shop's clock, such as `2027-01-12T10:00`.
+
+### Google Calendar
+
+An admin connects a Google account in the settings and chooses a calendar for each staff member (`src/calendar/`).
+
+- **Bookings to calendar.** A booking is written, moved or removed in the calendar right after it changes. The shop's database stays the source: an event moved or deleted by hand does not change the booking.
+- **Calendar to bookings.** Other plans close that staff member's time. Plans marked *Free* are ignored. All-day events close the day only when marked *Busy*.
+- **When.** The calendars are read every 5 minutes, and once more just before a slot is held, confirmed or changed. That last look takes 3 seconds at most. If Google does not answer in time, the previous reading counts.
+- **Failures.** Bookings keep working without Google. What could not be written is tried again, and the settings show the problem.
 
 ## Development
 
@@ -171,7 +180,7 @@ npm run dev
 
 ## Deployment
 
-1. Create an OAuth client of type *Web application* in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with the redirect URI `https://<host>/auth/callback`. It asks only for `openid` and `email`. Such an app needs no review, and [anybody can sign in](https://support.google.com/cloud/answer/15549945) even while its publishing status is *Testing*.
+1. Create an OAuth client of type *Web application* in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with the redirect URI `https://<host>/auth/callback`. Login asks only for `openid` and `email`. Such an app needs no review, and [anybody can sign in](https://support.google.com/cloud/answer/15549945) even while its publishing status is *Testing*.
 2. Set the hostname under `routes` in `wrangler.jsonc`, then:
 
    ```sh
@@ -190,6 +199,8 @@ npm run dev
    ```sh
    npx wrangler d1 execute DB --remote --command "INSERT INTO admins (email) VALUES ('owner@example.com')"
    ```
+
+4. To use the calendar sync, enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in the same project. Connecting a calendar asks for access to events and the list of calendars. While the app is in *Testing*, only [listed test users](https://support.google.com/cloud/answer/15549945) can grant this, and the access ends after 7 days, so publish the app for lasting use. Until Google has verified it, a warning appears when connecting, and the number of users is limited.
 
 A shop is a row in the D1 table `shops`: an id, a `call_token` of 20 to 64 letters, digits, `-` or `_`, and its first settings as JSON (`ShopConfig` in `src/booking/config.ts`). After that, settings are changed in the admin screens. `/demo` leads to the call page of the shop named by `DEMO_SHOP` in `wrangler.jsonc`.
 

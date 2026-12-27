@@ -2,7 +2,7 @@ import type { ShopConfig } from "../booking/config";
 import type { ChangeRequest, NewBlock, Result } from "../booking/types";
 import type { Shop } from "../shop";
 import { isSubscription, publicKey, push } from "../push";
-import { finishLogin, logOut, signedIn, startLogin } from "./auth";
+import { finishLogin, logOut, signedIn, startCalendar, startLogin } from "./auth";
 
 const LIST_LIMIT = 200;
 
@@ -34,6 +34,7 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response>
   if (!shopId) return problem(404, "not_found");
   const row = await env.DB.prepare("SELECT * FROM shops WHERE id = ?").bind(shopId).first<ShopRow>();
   if (!row) return problem(404, "not_found");
+  if (resource === "calendar" && id === "connect" && reading) return startCalendar(url, row.id, env);
   const shop = env.SHOP.getByName(row.id);
 
   const body = reading || request.method === "DELETE" ? null : await bodyOf(request);
@@ -102,6 +103,15 @@ async function route(
       return outcome(await shop.addBlock(body as NewBlock));
     case "DELETE blocks/id":
       return outcome(await shop.removeBlock(id));
+    case "GET calendar":
+      return Response.json({ state: await shop.getCalendar() }, NO_STORE);
+    case "PUT calendar":
+      return outcome(await shop.linkCalendars((body as { links?: unknown }).links));
+    case "POST calendar/id":
+      return Response.json(await shop.syncCalendar(), NO_STORE);
+    case "DELETE calendar":
+      await shop.disconnectCalendar();
+      return new Response(null, { status: 204 });
     default:
       return problem(404, "not_found");
   }

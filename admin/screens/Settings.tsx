@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
 import type { ShopConfig } from "../api";
+import { CalendarSettings } from "../CalendarSettings";
 import { SaveBar, useDraft } from "../draft";
 import { SLOT, dayLabel, weekdayName } from "../format";
 import { Notifications } from "../Notifications";
@@ -44,6 +45,11 @@ export function Settings(props: ScreenProps) {
       <section>
         <h2>通知</h2>
         <Notifications />
+      </section>
+
+      <section>
+        <h2>Google カレンダー</h2>
+        <CalendarSettings base={props.base} config={props.config} />
       </section>
 
       <section>

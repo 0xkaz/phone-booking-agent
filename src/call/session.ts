@@ -160,7 +160,7 @@ export class CallSession implements LineEvents {
         log.add(callId, "caller", message.text);
         break;
       case "tool_call":
-        this.runTool(message);
+        void this.runTool(message);
         break;
       case "tool_cancel":
         // The page stopped reporting playback, so the goodbye cannot be waited for.
@@ -181,7 +181,7 @@ export class CallSession implements LineEvents {
     }
   }
 
-  private runTool({ call_id, name, arguments: json }: OmnioMessage): void {
+  private async runTool({ call_id, name, arguments: json }: OmnioMessage): Promise<void> {
     const { callId, tools, log } = this.options;
     if (name === "hang_up") {
       this.hangUpCall = call_id;
@@ -191,11 +191,12 @@ export class CallSession implements LineEvents {
     let outcome: ToolOutcome;
     try {
       const args: unknown = JSON.parse(json || "{}");
-      outcome = tools.run(name, (args ?? {}) as Record<string, unknown>);
+      outcome = await tools.run(name, (args ?? {}) as Record<string, unknown>);
     } catch (error) {
       console.error("tool failed", callId, name, error);
       outcome = { error: "The booking system failed. Nothing was changed." };
     }
+    // The caller may have hung up in the meantime. What was done stays on record.
     log.add(callId, "tool", `${name} ${json} -> ${"result" in outcome ? outcome.result : `error: ${outcome.error}`}`);
     this.answer(call_id, outcome);
   }

@@ -85,6 +85,24 @@ const MIGRATIONS = [
   ALTER TABLE calls ADD COLUMN account TEXT;
   CREATE INDEX calls_by_account ON calls (account, started_at);
   `,
+  `
+  CREATE TABLE calendar_connection (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    email TEXT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    synced_at INTEGER,
+    problem TEXT
+  );
+  CREATE TABLE calendar_links (
+    staff_id TEXT PRIMARY KEY,
+    calendar_id TEXT NOT NULL
+  );
+  -- The calendar a booking was written to, and its updated_at at that time.
+  ALTER TABLE bookings ADD COLUMN calendar_id TEXT;
+  ALTER TABLE bookings ADD COLUMN synced_version INTEGER;
+  -- Blocks read from a calendar are replaced as a whole; the others belong to the shop.
+  ALTER TABLE blocks ADD COLUMN from_calendar INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {

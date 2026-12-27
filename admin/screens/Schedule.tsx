@@ -115,6 +115,17 @@ export function Schedule({ base, config }: ScreenProps) {
                 .filter(({ s }) => block.staffId === null || block.staffId === s.id)
                 .map(({ s, i }) => {
                   const [start, end] = [minuteOfDay(block.startsAt, "start"), minuteOfDay(block.endsAt, "end")];
+                  if (start < end && block.fromCalendar) {
+                    return (
+                      <div
+                        key={`${block.blockId}-${s.id}`}
+                        className="block"
+                        style={{ ...rows(start, end), gridColumn: i + 2 }}
+                      >
+                        カレンダーの予定
+                      </div>
+                    );
+                  }
                   return start < end ? (
                     <button
                       key={`${block.blockId}-${s.id}`}

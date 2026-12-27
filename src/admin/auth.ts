@@ -8,6 +8,13 @@ const LOGIN_SECONDS = 10 * 60;
 const cookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
 
+const CALENDAR_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+];
+/** Takes the place of the return path when Google was asked for a shop's calendars. */
+const CALENDAR_PURPOSE = "calendar:";
+
 const ADMIN_PAGE = "/admin/";
 /** Where a login may lead back to: the admin screens or a call page. */
 const RETURN_PATH = /^\/(?:admin\/|c\/[\w-]{20,64})$/;
@@ -17,22 +24,34 @@ export function startLogin(url: URL, env: Env): Response {
   const next = url.searchParams.get("next") ?? ADMIN_PAGE;
   if (!RETURN_PATH.test(next)) return new Response("Bad request", { status: 400 });
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return goBack(next, "not_ready");
+  return askGoogle(url, env, next, { scope: "openid email", prompt: "select_account" });
+}
+
+/** Asks an admin for lasting access to the calendars of a shop. Kept apart from login, which must not ask for them. */
+export function startCalendar(url: URL, shopId: string, env: Env): Response {
+  return askGoogle(url, env, `${CALENDAR_PURPOSE}${shopId}`, {
+    scope: ["openid", "email", ...CALENDAR_SCOPES].join(" "),
+    prompt: "consent select_account",
+    access_type: "offline",
+  });
+}
+
+function askGoogle(url: URL, env: Env, purpose: string, request: Record<string, string>): Response {
   const state = randomToken();
   const nonce = randomToken();
   const query = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: `${url.origin}/auth/callback`,
     response_type: "code",
-    scope: "openid email",
-    prompt: "select_account",
     state,
     nonce,
+    ...request,
   });
   return new Response(null, {
     status: 302,
     headers: {
       Location: `${AUTHORIZE_URL}?${query}`,
-      "Set-Cookie": cookie(LOGIN_COOKIE, `${state}.${nonce}.${next}`, LOGIN_SECONDS),
+      "Set-Cookie": cookie(LOGIN_COOKIE, `${state}.${nonce}.${purpose}`, LOGIN_SECONDS),
       "Cache-Control": "no-store",
     },
   });
@@ -44,6 +63,7 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
   const [state, nonce, next = ADMIN_PAGE] = readCookie(request, LOGIN_COOKIE)?.split(".") ?? [];
   const code = url.searchParams.get("code");
   if (!state || !nonce || !code || url.searchParams.get("state") !== state) return goBack(next, "failed");
+  const calendarOf = next.startsWith(CALENDAR_PURPOSE) ? next.slice(CALENDAR_PURPOSE.length) : null;
 
   const answer = await fetch(TOKEN_URL, {
     method: "POST",
@@ -59,9 +79,17 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
     console.error("google refused the login code", answer.status, await answer.text());
     return goBack(next, "failed");
   }
-  const { id_token } = await answer.json<{ id_token?: string }>();
+  const { id_token, refresh_token, scope } = await answer.json<Partial<Record<string, string>>>();
   const email = id_token ? verifiedEmail(id_token, env.GOOGLE_CLIENT_ID, nonce) : null;
   if (!email) return goBack(next, "failed");
+  if (calendarOf !== null) {
+    // Google lets people untick single permissions.
+    const granted = CALENDAR_SCOPES.every((name) => scope?.split(" ").includes(name));
+    if (!granted || !refresh_token) return goBack(next, granted ? "failed" : "not_granted");
+    if (!(await signedIn(request, env))?.admin) return goBack(next, "failed");
+    await env.SHOP.getByName(calendarOf).connectCalendar(email, refresh_token);
+    return goBack(next, null);
+  }
   if (next === ADMIN_PAGE) {
     const admin = await env.DB.prepare("SELECT 1 FROM admins WHERE email = ?").bind(email).first();
     if (!admin) return goBack(next, "not_allowed");
@@ -127,7 +155,12 @@ export function verifiedEmail(idToken: string, clientId: string, nonce: string):
 }
 
 function goBack(path: string, problem: string | null, sessionCookie?: string): Response {
-  const headers = new Headers({ Location: problem ? `${path}?login=${problem}` : path, "Cache-Control": "no-store" });
+  const location = path.startsWith(CALENDAR_PURPOSE)
+    ? `${ADMIN_PAGE}?calendar=${problem ?? "connected"}#settings`
+    : problem
+      ? `${path}?login=${problem}`
+      : path;
+  const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
   headers.append("Set-Cookie", cookie(LOGIN_COOKIE, "", 0));
   if (sessionCookie) headers.append("Set-Cookie", sessionCookie);
   return new Response(null, { status: 302, headers });
