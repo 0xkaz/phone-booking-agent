@@ -31,12 +31,14 @@ export const sampleShop: ShopConfig = {
     },
     { id: "perm", name: "Perm", phases: [{ kind: "active", slots: 4 }], staffIds: ["aoki"] },
   ],
+  questions: [{ question: "駐車場はありますか", answer: "店の前に 2 台分あります。" }],
   allowOverlap: true,
   holdMinutes: 5,
   minLeadMinutes: 60,
   maxDaysAhead: 60,
   maxCallMinutes: 10,
   maxCallsPerDay: 50,
+  maxCallsPerAccount: 3,
 };
 
 export const hanako = { name: "サトウ ハナコ", phone: "090-0000-0001" };

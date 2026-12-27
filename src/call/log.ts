@@ -1,22 +1,12 @@
 import { migrate } from "../schema";
+import type { CallEntry, CallRecord, Message } from "./records";
 
-export interface CallRecord {
-  callId: string;
-  line: string;
-  callerNumber: string | null;
-  startedAt: number;
-  endedAt: number | null;
-  endReason: string | null;
-  interactionId: string | null;
-}
+const CALL_COLUMNS = `id AS callId, line, caller_number AS callerNumber, account, started_at AS startedAt,
+  ended_at AS endedAt, end_reason AS endReason, interaction_id AS interactionId`;
+const MESSAGE_COLUMNS =
+  "id AS messageId, call_id AS callId, name, phone, summary, created_at AS createdAt, done_at AS doneAt";
 
-export interface CallEntry {
-  at: number;
-  speaker: "caller" | "agent" | "tool";
-  text: string;
-}
-
-/** Written record of every call: when, how it ended, and what was said. */
+/** Written record of every call: when, how it ended, what was said and what is left to do. */
 export class CallLog {
   private readonly sql: SqlStorage;
 
@@ -28,12 +18,13 @@ export class CallLog {
     migrate(storage);
   }
 
-  start(callId: string, line: string, callerNumber: string | null): void {
+  start(callId: string, line: string, callerNumber: string | null, account: string | null = null): void {
     this.sql.exec(
-      "INSERT INTO calls (id, line, caller_number, started_at) VALUES (?, ?, ?, ?)",
+      "INSERT INTO calls (id, line, caller_number, account, started_at) VALUES (?, ?, ?, ?, ?)",
       callId,
       line,
       callerNumber,
+      account,
       this.now(),
     );
   }
@@ -72,15 +63,66 @@ export class CallLog {
     return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM calls WHERE started_at >= ?", from).one().n;
   }
 
+  /** Leaves out calls that never reached Omnio, because those were not served. */
+  countOfAccountSince(account: string, from: number): number {
+    return this.sql
+      .exec<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM calls
+         WHERE account = ? AND started_at >= ? AND (interaction_id IS NOT NULL OR ended_at IS NULL)`,
+        account,
+        from,
+      )
+      .one().n;
+  }
+
   list(limit: number): CallRecord[] {
     return this.sql
       .exec<{ [K in keyof CallRecord]: CallRecord[K] }>(
-        `SELECT id AS callId, line, caller_number AS callerNumber, started_at AS startedAt, ended_at AS endedAt,
-           end_reason AS endReason, interaction_id AS interactionId
-         FROM calls ORDER BY started_at DESC LIMIT ?`,
+        `SELECT ${CALL_COLUMNS} FROM calls ORDER BY started_at DESC LIMIT ?`,
         limit,
       )
       .toArray();
+  }
+
+  get(callId: string): CallRecord | undefined {
+    return this.sql
+      .exec<{ [K in keyof CallRecord]: CallRecord[K] }>(`SELECT ${CALL_COLUMNS} FROM calls WHERE id = ?`, callId)
+      .toArray()[0];
+  }
+
+  leaveMessage(callId: string, name: string | null, phone: string, summary: string): void {
+    this.sql.exec(
+      "INSERT INTO messages (id, call_id, name, phone, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      crypto.randomUUID(),
+      callId,
+      name,
+      phone,
+      summary,
+      this.now(),
+    );
+  }
+
+  /** Open messages first, then the most recent ones. */
+  messages(limit: number): Message[] {
+    return this.sql
+      .exec<{ [K in keyof Message]: Message[K] }>(
+        `SELECT ${MESSAGE_COLUMNS} FROM messages ORDER BY done_at IS NOT NULL, created_at DESC LIMIT ?`,
+        limit,
+      )
+      .toArray();
+  }
+
+  messagesOfCall(callId: string): Message[] {
+    return this.sql
+      .exec<{ [K in keyof Message]: Message[K] }>(
+        `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE call_id = ? ORDER BY created_at`,
+        callId,
+      )
+      .toArray();
+  }
+
+  setMessageDone(messageId: string, done: boolean): void {
+    this.sql.exec("UPDATE messages SET done_at = ? WHERE id = ?", done ? this.now() : null, messageId);
   }
 
   entries(callId: string): CallEntry[] {

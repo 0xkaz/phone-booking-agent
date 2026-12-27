@@ -8,6 +8,8 @@ export type HangUpReason =
   | "time_limit"
   /** The shop has used up its calls for today. */
   | "call_limit"
+  /** The caller's account has used up its calls for today. */
+  | "account_limit"
   | "failed";
 
 /**

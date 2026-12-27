@@ -73,7 +73,8 @@ a {
   display: flex;
   gap: 0.75rem;
 }
-button {
+button,
+.button {
   flex: 1;
   min-height: 3.75rem;
   border: 0;
@@ -89,11 +90,31 @@ a:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
+.button {
+  display: grid;
+  place-content: center;
+  text-decoration: none;
+}
 button:disabled {
   opacity: 0.45;
   cursor: default;
 }
-#call {
+#account {
+  font-size: 0.875rem;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+#account button {
+  min-height: 2.5rem;
+  padding: 0 0.25rem;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  text-decoration: underline;
+}
+#call,
+#login {
   background: var(--call);
 }
 #hangup {

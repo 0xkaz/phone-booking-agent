@@ -125,7 +125,7 @@ export class CallSession implements LineEvents {
               type: "event",
               source: "system",
               content:
-                "The call ends in one minute. Tell the caller, finish what can be finished, and give the shop's phone number for the rest.",
+                "The call ends in one minute. Tell the caller, finish what can be finished, and leave a message for the shop about the rest.",
             });
           }, config.maxCallMinutes * 60_000 - WRAP_UP_MS),
         );

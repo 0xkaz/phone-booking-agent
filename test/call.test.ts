@@ -72,7 +72,7 @@ function withCall(
       config,
       line,
       omnio,
-      tools: new BookingTools(engine, "call", callerNumber),
+      tools: new BookingTools(engine, log, "call", callerNumber),
       log,
       onEnd: () => engine.releaseHold("call"),
     });
@@ -207,4 +207,14 @@ it("reports reaching the time limit as such", () =>
   withCall(async ({ say, line }) => {
     say({ type: "interaction_ended", reason: "max_duration" });
     await vi.waitFor(() => expect(line.endedWith).toBe("time_limit"));
+  }));
+
+it("knows the shop's answers, and leaves a message for the rest", () =>
+  withCall(async ({ sent, use, log }) => {
+    expect((sent[0] as Json).instructions).toContain("店の前に 2 台分あります。");
+    expect((await use("leave_message", { phone: "12", summary: "着付けの相談" })).error).toContain("phone number");
+    await use("leave_message", { name: "ヤマダ ハナコ", phone: "090-0000-0001", summary: "着付けの相談" });
+    expect(log.messages(10)).toMatchObject([
+      { callId: "call", name: "ヤマダ ハナコ", phone: "09000000001", summary: "着付けの相談", doneAt: null },
+    ]);
   }));

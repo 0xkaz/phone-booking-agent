@@ -5,15 +5,24 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "build": "vite build",
     "dev": "wrangler dev",
     "types": "wrangler types",
-    "typecheck": "wrangler types && tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p admin",
+    "test": "vite build --logLevel warn && vitest run"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

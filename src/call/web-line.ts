@@ -15,7 +15,11 @@ export class WebLine implements CallLine {
   readonly output: AudioFormat = { encoding: "pcm_s16le", sampleRate: 24000 };
   readonly callerNumber = null;
 
-  constructor(private readonly socket: WebSocket) {}
+  constructor(
+    private readonly socket: WebSocket,
+    /** The Google account the caller signed in with. */
+    readonly account: string,
+  ) {}
 
   get open(): boolean {
     return this.socket.readyState === WebSocket.OPEN;
