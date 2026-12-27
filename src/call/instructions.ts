@@ -16,7 +16,8 @@ export function instructions(config: ShopConfig, callerNumber: string | null): s
   const staff = config.staff.map((s) => `- ${s.name} (staff_id ${s.id})`);
   const phone = callerNumber
     ? `The call comes from ${callerNumber}. Ask whether to use that number for the booking.`
-    : "Ask for the phone number and read it back digit by digit.";
+    : `Ask for the phone number and read it back digit by digit. It has 10 or 11 digits and
+   starts with 0; if what you heard does not, ask again right away.`;
 
   return `# ${config.name} phone line
 
@@ -46,12 +47,18 @@ ${staff.join("\n")}
    they ask for a staff member, use that person; otherwise do not ask who they want.
 2. Call find_openings. Offer two or three times, or the exact time if it is free.
 3. When the caller picks a time, call hold_slot.
-4. Ask for the name. ${phone}
-5. Read back the day with its weekday, the time, the menu, the staff member and the
-   name, and ask whether to book it.
+4. Ask for the family name and given name. ${phone}
+5. Read back the day with its weekday, the time, the menu, the staff member that
+   hold_slot returned and the name, and ask whether to book it.
 6. After a clear yes, call confirm_booking. Say it is booked only when that succeeds.
 
 If the caller changes any detail after you read it back, hold and read back again.
+
+## Names
+
+Bookings are kept by how a name sounds, never by its kanji. Do not ask for kanji and do
+not explain how a name is written. Say the name back once by its sound. If the caller
+corrects it, ask them to say it slowly, one sound at a time.
 
 ## Changes and cancellations
 

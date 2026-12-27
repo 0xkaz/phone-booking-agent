@@ -137,7 +137,7 @@ export class CallSession implements LineEvents {
         if (message.audio) line.play(output, decodeBase64(message.audio));
         break;
       case "agent_output_text_end":
-        this.logged.set(output, log.add(callId, "agent", message.text));
+        this.logged.set(output, log.add(callId, "agent", withoutCues(message.text)));
         break;
       case "agent_output_end":
         line.finish(output);
@@ -151,8 +151,9 @@ export class CallSession implements LineEvents {
         break;
       case "agent_output_heard": {
         const seq = this.logged.get(output);
-        if (seq !== undefined) log.correct(callId, seq, message.text);
-        else if (message.text) log.add(callId, "agent", message.text);
+        const heard = withoutCues(message.text);
+        if (seq !== undefined) log.correct(callId, seq, heard);
+        else if (heard) log.add(callId, "agent", heard);
         break;
       }
       case "user_input":
@@ -226,6 +227,11 @@ export class CallSession implements LineEvents {
     const { omnio } = this.options;
     if (!this.ended && omnio.readyState === WebSocket.OPEN) omnio.send(JSON.stringify(message));
   }
+}
+
+/** Omnio marks how it speaks inside its text, as in "[slowly] 0, 9, 0". */
+function withoutCues(text: string): string {
+  return text.replace(/\[[a-z ]+\]\s*/g, "");
 }
 
 function decodeBase64(text: string): Uint8Array {

@@ -67,6 +67,13 @@ it("closes every slot a block touches, for one person or the whole shop", () =>
     expect(times(w)).toEqual(["18:00"]);
   }));
 
+it("does not count the asking call's own hold as taken", () =>
+  withEngine((w) => {
+    unwrap(w.engine.hold({ callId: "c1", menuId: "cut", startsAt: `${TUESDAY}T10:00`, staffId: "aoki" }));
+    expect(times(w)[0]).toBe("11:00");
+    expect(times(w, { callId: "c1" })[0]).toBe("10:00");
+  }));
+
 it("rejects malformed questions", () =>
   withEngine(({ engine }) => {
     expect(engine.findOpenings({ menuId: "cut", fromDate: "2027-02-30" })).toMatchObject({ error: "invalid_input" });

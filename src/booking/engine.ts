@@ -103,11 +103,14 @@ export class BookingEngine {
 
       const limit = query.limit ?? DEFAULT_OPENINGS;
       const kinds = slotKinds(menu.phases);
+      const ownHold = query.callId === undefined ? undefined : this.heldBy(query.callId)?.id;
       const openings: Opening[] = [];
       for (let day = 0; day < MAX_SEARCH_DAYS && openings.length < limit; day++) {
         const date = addDays(query.fromDate, day);
         if (date > toDate) break;
-        openings.push(...this.openingsOn(config, date, kinds, staff, near).slice(0, limit - openings.length));
+        openings.push(
+          ...this.openingsOn(config, date, kinds, staff, near, ownHold).slice(0, limit - openings.length),
+        );
       }
       return ok(openings);
     });
@@ -125,9 +128,7 @@ export class BookingEngine {
       const badTime = this.timeProblem(config, start);
       if (badTime) return fail(badTime);
 
-      const previous = this.sql
-        .exec<BookingRow>("SELECT * FROM bookings WHERE status = 'held' AND call_id = ?", request.callId)
-        .toArray()[0];
+      const previous = this.heldBy(request.callId);
       const staff = this.pickStaff(config, start, menu.phases, candidates, previous?.id, previous?.staff_id);
       // A failed attempt leaves the call's earlier hold in place.
       if (!staff) return fail("slot_unavailable");
@@ -388,6 +389,12 @@ export class BookingEngine {
     return this.sql.exec<BookingRow>("SELECT * FROM bookings WHERE id = ?", id).toArray()[0];
   }
 
+  private heldBy(callId: string): BookingRow | undefined {
+    return this.sql
+      .exec<BookingRow>("SELECT * FROM bookings WHERE status = 'held' AND call_id = ?", callId)
+      .toArray()[0];
+  }
+
   private editable(id: string): BookingRow | { ok: false; error: ErrorCode } {
     const row = this.byId(id);
     if (!row || row.status === "held") return fail("booking_not_found");
@@ -445,11 +452,12 @@ export class BookingEngine {
     kinds: SlotKind[],
     staff: Staff[],
     near: number | null,
+    ignoreBookingId?: string,
   ): Opening[] {
     if (date > this.lastDate(config) || config.closedDates.includes(date)) return [];
     const dayStart = toEpoch(date, 0, config.timeZone);
     if (dayStart === null) return [];
-    const occupancy = this.occupancy(dayStart, dayStart + 48 * SLOT_MS);
+    const occupancy = this.occupancy(dayStart, dayStart + 48 * SLOT_MS, ignoreBookingId);
     const found: { minute: number; opening: Opening }[] = [];
     for (let slot = 0; slot + kinds.length <= 48; slot++) {
       const minute = slot * SLOT_MINUTES;
