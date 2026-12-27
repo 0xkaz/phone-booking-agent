@@ -3,6 +3,7 @@
   --ink: #1d2a24;
   --quiet: #586860;
   --line: #cfd8d1;
+  --call: #1c7a4b;
   font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -11,6 +12,7 @@
     --ink: #e8eeea;
     --quiet: #9dada4;
     --line: #35423c;
+    --call: #23875a;
   }
 }
 * {
@@ -40,6 +42,20 @@ h2 {
 }
 p {
   margin: 0;
+}
+.try {
+  display: inline-block;
+  margin-top: 1.75rem;
+  padding: 0.75rem 2rem;
+  border-radius: 2rem;
+  background: var(--call);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.try:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 dl {
   display: grid;
