@@ -206,3 +206,54 @@ it("subscribes a browser to notifications only when a first one gets through", a
   expect((await api("DELETE", "/push", { endpoint: subscription.endpoint })).status).toBe(204);
   expect(await count()).toBe(0);
 });
+
+it("connects a calendar only for an admin who granted everything, and never at login", async () => {
+  const login = new URL((await send("/auth/login")).headers.get("Location")!);
+  expect(login.searchParams.get("scope")).toBe("openid email");
+  expect((await send("/api/shops/salon/calendar/connect")).status).toBe(401);
+
+  const finish = async (answer: Record<string, unknown>, cookie = session) => {
+    const start = await send("/api/shops/salon/calendar/connect", { headers: { Cookie: session } });
+    const google = new URL(start.headers.get("Location")!);
+    const claims = {
+      iss: "https://accounts.google.com",
+      aud: "sample-client",
+      exp: Date.now() / 1000 + 600,
+      nonce: google.searchParams.get("nonce"),
+      email: "calendars@example.com",
+      email_verified: true,
+    };
+    const tokens = {
+      id_token: `h.${btoa(JSON.stringify(claims))}.s`,
+      refresh_token: "refresh",
+      scope: google.searchParams.get("scope"),
+      ...answer,
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/token")
+        ? Response.json({ ...tokens, access_token: "a", expires_in: 3600 })
+        : Response.json({ items: [{ id: "aoki@example.com", summary: "Aoki" }] }),
+    );
+    const Cookie = `${cookieOf(start, "__Host-login")}; ${cookie}`;
+    const end = await send(`/auth/callback?code=c&state=${google.searchParams.get("state")}`, { headers: { Cookie } });
+    return end.headers.get("Location");
+  };
+
+  expect(await finish({ scope: "openid email" })).toBe("/admin/?calendar=not_granted#settings");
+  expect(await finish({}, "")).toBe("/admin/?calendar=failed#settings");
+  expect((await api("GET", "/shops/salon/calendar")).body).toEqual({ state: null });
+
+  expect(await finish({})).toBe("/admin/?calendar=connected#settings");
+  expect((await api("GET", "/shops/salon/calendar")).body.state).toMatchObject({
+    email: "calendars@example.com",
+    calendars: [{ id: "aoki@example.com", name: "Aoki" }],
+  });
+  expect(JSON.stringify((await api("GET", "/shops/salon/calendar")).body)).not.toContain("refresh");
+
+  const link = (links: unknown) => api("PUT", "/shops/salon/calendar", { links });
+  expect((await link({ aoki: "other@example.com" })).status).toBe(409);
+  expect((await link({ aoki: "aoki@example.com", baba: "" })).status).toBe(200);
+  expect((await api("GET", "/shops/salon/calendar")).body.state.links).toEqual({ aoki: "aoki@example.com" });
+  expect((await api("DELETE", "/shops/salon/calendar")).status).toBe(204);
+  expect((await api("GET", "/shops/salon/calendar")).body).toEqual({ state: null });
+});

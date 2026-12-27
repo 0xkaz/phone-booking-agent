@@ -20,7 +20,7 @@ English: [README.md](README.md)
 | よくある質問と折り返し | できた |
 | ログイン、通話の上限、利用ログ | できた |
 | 新しい予約と折り返しの通知 | できた |
-| Google カレンダーとの同期 | 次 |
+| Google カレンダーとの同期（両方向） | できた |
 | 電話番号の入口と、店への転送 | 予定 |
 
 ## 構成
@@ -41,7 +41,7 @@ flowchart LR
   end
   omnio["Soniox Omnio<br/>聞く・考える・話す"]
   google["Google ログイン"]
-  calendar["Google カレンダー<br/>（予定）"]
+  calendar["Google カレンダー<br/>担当者ごと"]
 
   caller <-->|"WebSocket：声"| worker
   owner -->|HTTPS| worker
@@ -53,7 +53,7 @@ flowchart LR
   session -->|"予約の道具"| engine
   engine --- db
   phone -.- worker
-  engine -.- calendar
+  engine <-->|"予約、ふさがった時間"| calendar
 ```
 
 - AI は客の希望を伝えるだけです。空いているかどうかは、予約の処理がプログラムで決めます。
@@ -104,7 +104,7 @@ flowchart LR
 
 ![アカウントごと、通話ごとの利用](docs/images/admin-usage.png)
 
-**設定**：営業時間、担当者、メニューと工程、上限、通知を変えられます。
+**設定**：営業時間、担当者、メニューと工程、上限、通知、担当者ごとの Google カレンダーを変えられます。
 
 ![設定](docs/images/admin-settings.png)
 
@@ -144,9 +144,18 @@ Omnio は分単位の課金なので、サーバー側で使える量を抑え�
 - **変更**：1 回の処理で移します。新しい時間が埋まっていれば、元の予約が残ります。
 - **本人の確認**：`lookup` は、電話番号・名前・開始日時がすべて合ったときだけ予約を返します。どれが違うかは言わず、1 通話で 3 回外れると止めます。`change` と `cancel` には、`confirm` と `lookup` だけが返す予約 ID が要ります。
 - **名前**：声からは漢字が分からないので、カタカナの読みで持ちます。
-- **ブロック**：担当者 1 人か店全体の時間を閉じます。カレンダーの予定もブロックとして入れます。
+- **ブロック**：担当者 1 人か店全体の時間を閉じます。つないだ Google カレンダーの予定も、ブロックとして入れます。
 
 日時は店の時刻で、`2027-01-12T10:00` のように書きます。
+
+### Google カレンダー
+
+管理者が、設定で Google アカウントをつなぎ、担当者ごとにカレンダーを選びます（`src/calendar/`）。
+
+- **予約からカレンダーへ**：予約が入る・変わる・取り消されると、すぐカレンダーに写します。正しい予約は店のデータベースが持ちます。カレンダーで予約を動かしたり消したりしても、予約は変わりません。
+- **カレンダーから予約へ**：ほかの予定がある時間は、その担当者の枠を閉じます。「予定なし」の予定は読みません。終日の予定は「予定あり」のときだけ、その日を閉じます。
+- **読む時**：5 分ごとと、枠の仮押さえ・確定・変更の直前に読みます。直前の確認は 3 秒までです。Google の返事が間に合わなければ、前に読んだ内容で決めます。
+- **失敗したとき**：Google が止まっていても、予約は受けられます。書けなかった予約はあとでやり直し、設定の画面に問題を表示します。
 
 ## 開発
 
@@ -171,7 +180,7 @@ npm run dev
 
 ## 公開
 
-1. [Google Cloud コンソール](https://console.cloud.google.com/auth/clients)で、種類が「ウェブ アプリケーション」の OAuth クライアントを作ります。リダイレクト URI は `https://<ホスト名>/auth/callback` です。求める権限は `openid` と `email` だけです。この場合は審査が要らず、公開ステータスが「テスト中」でも[だれでもログインできます](https://support.google.com/cloud/answer/15549945)。
+1. [Google Cloud コンソール](https://console.cloud.google.com/auth/clients)で、種類が「ウェブ アプリケーション」の OAuth クライアントを作ります。リダイレクト URI は `https://<ホスト名>/auth/callback` です。ログインで求める権限は `openid` と `email` だけです。この場合は審査が要らず、公開ステータスが「テスト中」でも[だれでもログインできます](https://support.google.com/cloud/answer/15549945)。
 2. `wrangler.jsonc` の `routes` にホスト名を書き、次を実行します。
 
    ```sh
@@ -190,6 +199,8 @@ npm run dev
    ```sh
    npx wrangler d1 execute DB --remote --command "INSERT INTO admins (email) VALUES ('owner@example.com')"
    ```
+
+4. カレンダーの同期を使うには、同じプロジェクトで [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) を有効にします。カレンダーをつなぐときは、予定とカレンダーの一覧の権限を求めます。公開ステータスが「テスト中」の間は、[登録したテストユーザー](https://support.google.com/cloud/answer/15549945)だけがつなげて、7 日で切れます。続けて使うには、アプリを公開します。Google の確認が済むまでは、つなぐときに警告が出て、使える人数にも上限があります。
 
 店は D1 の `shops` の 1 行です。ID、`call_token`（英数字・`-`・`_` で 20〜64 文字）、最初の設定の JSON（`src/booking/config.ts` の `ShopConfig`）を入れます。その後の設定は、管理画面で変えます。`/demo` は、`wrangler.jsonc` の `DEMO_SHOP` に書いた店の通話ページへ移ります。
 

@@ -26,6 +26,7 @@ import type {
   Opening,
   OpeningsQuery,
   Result,
+  UnsyncedBooking,
 } from "./types";
 
 const MAX_SEARCH_DAYS = 31;
@@ -47,6 +48,9 @@ type BookingRow = {
   expires_at: number | null;
   name: string | null;
   phone: string | null;
+  updated_at: number;
+  calendar_id: string | null;
+  synced_version: number | null;
 };
 
 type SlotKind = Phase["kind"];
@@ -387,7 +391,7 @@ export class BookingEngine {
       const from = isDate(date) ? toEpoch(date, 0, config.timeZone) : null;
       if (from === null) return fail("invalid_input");
       const blocks = this.sql
-        .exec<{ id: string; staff_id: string | null; starts_at: number; ends_at: number }>(
+        .exec<{ id: string; staff_id: string | null; starts_at: number; ends_at: number; from_calendar: number }>(
           "SELECT * FROM blocks WHERE ends_at > ? AND starts_at < ? ORDER BY starts_at",
           from,
           from + 48 * SLOT_MS,
@@ -399,6 +403,7 @@ export class BookingEngine {
           staffId: b.staff_id,
           startsAt: toLocal(b.starts_at, config.timeZone),
           endsAt: toLocal(b.ends_at, config.timeZone),
+          fromCalendar: b.from_calendar === 1,
         })),
       );
     });
@@ -424,8 +429,60 @@ export class BookingEngine {
   }
 
   removeBlock(blockId: string): Result<null> {
-    this.sql.exec("DELETE FROM blocks WHERE id = ?", blockId);
+    this.sql.exec("DELETE FROM blocks WHERE id = ? AND from_calendar = 0", blockId);
     return ok(null);
+  }
+
+  /** Upcoming bookings whose copy in the calendars is missing, out of date or in the wrong calendar. */
+  unsyncedBookings(calendars: Record<string, string>): UnsyncedBooking[] {
+    const config = this.getConfig();
+    if (!config) return [];
+    return this.sql
+      .exec<BookingRow>("SELECT * FROM bookings WHERE status <> 'held' AND ends_at > ? ORDER BY starts_at", this.now())
+      .toArray()
+      .filter((row) => {
+        const target = row.status === "confirmed" ? (calendars[row.staff_id] ?? null) : null;
+        return row.calendar_id !== target || (target !== null && row.synced_version !== row.updated_at);
+      })
+      .map((row) => ({
+        booking: toBooking(row, config),
+        calendarId: row.calendar_id,
+        version: row.updated_at,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+      }));
+  }
+
+  markSynced(bookingId: string, calendarId: string | null, version: number): void {
+    this.sql.exec("UPDATE bookings SET calendar_id = ?, synced_version = ? WHERE id = ?", calendarId, version, bookingId);
+  }
+
+  /** Closes the times that a staff member's calendar shows as busy, and only those. */
+  setCalendarBlocks(staffId: string, periods: { startsAt: number; endsAt: number }[]): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM blocks WHERE from_calendar = 1 AND staff_id = ?", staffId);
+      for (const { startsAt, endsAt } of periods) {
+        this.sql.exec(
+          "INSERT INTO blocks (id, staff_id, starts_at, ends_at, from_calendar) VALUES (?, ?, ?, ?, 1)",
+          crypto.randomUUID(),
+          staffId,
+          startsAt,
+          endsAt,
+        );
+      }
+    });
+  }
+
+  keepCalendarBlocksOf(staffIds: string[]): void {
+    this.sql.exec(
+      "DELETE FROM blocks WHERE from_calendar = 1 AND staff_id NOT IN (SELECT value FROM json_each(?))",
+      JSON.stringify(staffIds),
+    );
+  }
+
+  forgetCalendars(): void {
+    this.keepCalendarBlocksOf([]);
+    this.sql.exec("UPDATE bookings SET calendar_id = NULL, synced_version = NULL WHERE calendar_id IS NOT NULL");
   }
 
   /** Runs one operation atomically against the current config, with expired holds already gone. */

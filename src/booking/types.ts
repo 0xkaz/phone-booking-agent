@@ -114,4 +114,16 @@ export interface NewBlock {
 
 export interface Block extends NewBlock {
   blockId: string;
+  /** Read from a staff member's calendar, so it can only be changed there. */
+  fromCalendar: boolean;
+}
+
+/** A booking that its calendar does not show as it is now. */
+export interface UnsyncedBooking {
+  booking: Booking;
+  /** Where it was written before. */
+  calendarId: string | null;
+  version: number;
+  startsAt: number;
+  endsAt: number;
 }

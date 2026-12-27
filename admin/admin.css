@@ -303,6 +303,16 @@ main > .notify {
   gap: 0.5rem 1rem;
 }
 
+.calendar {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.calendar .grid {
+  width: 100%;
+  margin: 0;
+}
+
 /* Calls */
 .split {
   display: grid;
@@ -405,7 +415,8 @@ main > .notify {
 .day > i.off {
   background: var(--key);
 }
-.day > button {
+.day > button,
+.day > div {
   margin: 1px 6px 1px 3px;
   min-height: 0;
   padding: 0.125rem 0.625rem;

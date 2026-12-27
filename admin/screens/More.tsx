@@ -20,7 +20,7 @@ export function More(_: ScreenProps) {
         <li>
           <a href="#settings">
             <strong>設定</strong>
-            <span className="quiet">営業時間、担当者、メニュー、上限、通知</span>
+            <span className="quiet">営業時間、担当者、メニュー、カレンダー、通知</span>
           </a>
         </li>
       </ul>

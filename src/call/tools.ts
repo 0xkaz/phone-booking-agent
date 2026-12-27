@@ -46,6 +46,8 @@ export class BookingTools {
     private readonly log: CallLog,
     private readonly callId: string,
     private readonly callerNumber: string | null,
+    /** Runs before a booking is made or moved, to learn what was entered elsewhere since. */
+    private readonly lastLook: () => Promise<void> = async () => {},
   ) {}
 
   /** What came of the call. A booking appears once, as it stands at the end. */
@@ -53,7 +55,8 @@ export class BookingTools {
     return [...this.changed.values()];
   }
 
-  run(name: string, args: Record<string, unknown>): ToolOutcome {
+  async run(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+    if (["hold_slot", "confirm_booking", "change_booking"].includes(name)) await this.lastLook();
     const text = (key: string) => (typeof args[key] === "string" && args[key] !== "" ? args[key] : undefined);
     switch (name) {
       case "find_openings": {
