@@ -33,6 +33,8 @@ export interface OpeningsQuery {
   /** "HH:mm". Openings of a day are ordered by how close they are to it. */
   near?: string;
   limit?: number;
+  /** The call that is asking. Its own hold does not count as taken. */
+  callId?: string;
 }
 
 export interface Opening {

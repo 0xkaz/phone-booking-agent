@@ -160,12 +160,12 @@ it("passes sound both ways and stops it when the caller interrupts", () =>
     session.audio(new TextEncoder().encode("mic").buffer);
     say({ type: "agent_output_start", output_index: 0 });
     say({ type: "agent_output_audio", output_index: 0, audio: btoa("hello") });
-    say({ type: "agent_output_text_end", output_index: 0, text: "Hello there" });
+    say({ type: "agent_output_text_end", output_index: 0, text: "[slowly] Hello there" });
     say({ type: "agent_output_end", output_index: 0 });
     say({ type: "agent_output_cancel", output_index: 0, cause: "user" });
     await vi.waitFor(() => expect(line.events).toEqual(["play 0 hello", "finish 0", "clear 0"]));
     session.played(0, 0.4, true);
-    say({ type: "agent_output_heard", output_index: 0, text: "Hello" });
+    say({ type: "agent_output_heard", output_index: 0, text: "[slowly] Hello" });
     say({ type: "user_input", text: "Wait" });
     await vi.waitFor(() => expect(log.entries("call").map((e) => e.text)).toEqual(["Hello", "Wait"]));
     expect(sent).toContain("mic");
