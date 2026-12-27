@@ -223,9 +223,9 @@ function startOfToday(config: ShopConfig): number {
 }
 
 async function connectOmnio(env: Env): Promise<WebSocket> {
-  if (!env.SONIOX_API_KEY) throw new Error("SONIOX_API_KEY is not set");
+  const key = await env.SHARED_SONIOX_API_KEY.get();
   const response = await fetch(env.OMNIO_URL, {
-    headers: { Upgrade: "websocket", Authorization: `Bearer ${env.SONIOX_API_KEY}` },
+    headers: { Upgrade: "websocket", Authorization: `Bearer ${key}` },
   });
   const socket = response.webSocket;
   if (!socket) throw new Error(`no WebSocket, status ${response.status}`);

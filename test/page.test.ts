@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, expect, it } from "vitest";
 import { CallLog } from "../src/call/log";
-import { addShop, migrateDatabase, signIn } from "./database";
+import { addShop, prepare, signIn } from "./database";
 import { sampleShop } from "./sample";
 
 const TOKEN = "sample-token-0123456789";
@@ -26,7 +26,7 @@ async function endReason(response: Response): Promise<string> {
 }
 
 beforeAll(async () => {
-  await migrateDatabase();
+  await prepare();
   caller = await signIn("caller@example.com");
   await addShop("page-shop", TOKEN);
   await addShop("full-shop", "full-token-0123456789", { ...sampleShop, maxCallsPerDay: 0 });

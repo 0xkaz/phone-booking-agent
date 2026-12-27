@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { notifyAdmins, publicKey } from "../src/push";
-import { migrateDatabase } from "./database";
+import { prepare } from "./database";
 
 // The example of RFC 8291, appendix A.
 const BROWSER = {
@@ -60,7 +60,7 @@ const subscribe = (endpoint: string, email: string) =>
     .run();
 
 beforeAll(async () => {
-  await migrateDatabase();
+  await prepare();
   await env.DB.prepare("INSERT INTO admins (email) VALUES ('owner@example.com')").run();
   await subscribe("https://push.example/current", "owner@example.com");
   await subscribe("https://push.example/gone", "owner@example.com");

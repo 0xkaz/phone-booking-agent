@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { addDays, toLocal, weekday } from "../src/booking/time";
 import { CallLog } from "../src/call/log";
-import { addShop, migrateDatabase } from "./database";
+import { addShop, prepare } from "./database";
 import { hanako, sampleShop } from "./sample";
 
 const ORIGIN = "https://shop.example";
@@ -48,7 +48,7 @@ const api = async (method: string, path: string, body?: unknown) => {
 };
 
 beforeAll(async () => {
-  await migrateDatabase();
+  await prepare();
   await addShop("salon", "admin-token-0123456789", { ...sampleShop, closedDates: [] });
   await env.DB.prepare("INSERT INTO admins (email) VALUES (?)").bind(ADMIN).run();
   session = cookieOf(await logIn(), "__Host-session")!;

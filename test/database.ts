@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { applyD1Migrations, type D1Migration } from "cloudflare:test";
+import { adminSecretsStore, applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { inject } from "vitest";
 import { hash } from "../src/admin/auth";
 import { sampleShop } from "./sample";
@@ -10,7 +10,16 @@ declare module "vitest" {
   }
 }
 
-export const migrateDatabase = () => applyD1Migrations(env.DB, inject("migrations"));
+/** Creates the tables and the shared keys. */
+export async function prepare(): Promise<void> {
+  await applyD1Migrations(env.DB, inject("migrations"));
+  await setSharedKey(env.SHARED_SONIOX_API_KEY, "sample");
+}
+
+async function setSharedKey(binding: SecretsStoreSecret, value: string): Promise<void> {
+  using store = adminSecretsStore(binding);
+  await store.create(value);
+}
 
 /** Signs somebody in and returns the cookie to send. */
 export async function signIn(email: string): Promise<string> {

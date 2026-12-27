@@ -12,7 +12,6 @@ export default defineConfig(async () => ({
       miniflare: {
         bindings: {
           OMNIO_URL: "http://127.0.0.1:9",
-          SONIOX_API_KEY: "sample",
           GOOGLE_CLIENT_ID: "sample-client",
           GOOGLE_CLIENT_SECRET: "sample",
           VAPID_KEY: vapidKey,

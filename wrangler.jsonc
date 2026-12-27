@@ -34,5 +34,13 @@
     "PUBLIC_URL": "https://phone-booking-agent.0xkaz.com",
     "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket"
   },
-  "secrets": { "required": ["SONIOX_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "VAPID_KEY"] }
+  // Keys shared by all services of the account. They are read with `await env.NAME.get()`.
+  "secrets_store_secrets": [
+    {
+      "binding": "SHARED_SONIOX_API_KEY",
+      "store_id": "1b8c5d7f699e421b8d918c781890ea0d",
+      "secret_name": "DEMO2027_SONIOX_API_KEY"
+    }
+  ],
+  "secrets": { "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "VAPID_KEY"] }
 }
