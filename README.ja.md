@@ -79,34 +79,15 @@
 Cloudflare Workers の上で、TypeScript で動きます。聞く・考える・話すは Soniox Omnio が受け持ちます。管理画面は React です。
 
 ```mermaid
-flowchart LR
-  caller["客<br/>ブラウザの通話ページ"]
-  owner["店<br/>管理画面"]
-  phone["電話網<br/>（予定）"]
-  subgraph cf["Cloudflare"]
-    worker["Worker<br/>振り分け・ログイン"]
-    d1[("D1<br/>店・管理者・ログイン")]
-    subgraph shop["Durable Object（店ごとに 1 つ）"]
-      session["会話と、その上限"]
-      engine["予約の処理<br/>空きを判断する"]
-      db[("SQLite<br/>予約・通話・折り返し・設定")]
-    end
+flowchart TB
+  caller["客<br/>通話ページ"] <-->|"声"| conv
+  owner["店<br/>管理画面"] <--> engine
+  subgraph shop["Cloudflare：店ごとに 1 つの Durable Object"]
+    conv["会話"] -->|"探す・仮押さえ・確定"| engine["予約の処理<br/>空きを判断する"]
+    engine --- db[("SQLite")]
   end
-  omnio["Soniox Omnio<br/>聞く・考える・話す"]
-  google["Google ログイン"]
-  calendar["Google カレンダー<br/>担当者ごと"]
-
-  caller <-->|"WebSocket：声"| worker
-  owner -->|HTTPS| worker
-  worker -->|"OpenID Connect"| google
-  worker --- d1
-  worker <--> session
-  worker -->|"管理画面の API"| engine
-  session <-->|"WebSocket：声と、道具の呼び出し"| omnio
-  session -->|"予約の道具"| engine
-  engine --- db
-  phone -.- worker
-  engine <-->|"予約、ふさがった時間"| calendar
+  conv <-->|"声"| ai["Soniox Omnio<br/>聞く・考える・話す"]
+  engine <-->|"予約、ふさがった時間"| calendar["Google カレンダー"]
 ```
 
 - 店ごとに Durable Object が 1 つあり、依頼を 1 件ずつ処理します。同時の電話が同じ枠を取れないのは、このためです。

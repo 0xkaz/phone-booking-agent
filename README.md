@@ -79,34 +79,15 @@ Calls are in Japanese. This one is translated, with what the program did in betw
 It runs on Cloudflare Workers, in TypeScript. Soniox Omnio listens, thinks and speaks. The admin screens use React.
 
 ```mermaid
-flowchart LR
-  caller["Caller<br/>call page in the browser"]
-  owner["Shop<br/>admin screens"]
-  phone["Phone network<br/>(planned)"]
-  subgraph cf["Cloudflare"]
-    worker["Worker<br/>routes, login"]
-    d1[("D1<br/>shops, admins, sessions")]
-    subgraph shop["Durable Object, one per shop"]
-      session["Conversation<br/>and its limits"]
-      engine["Booking engine<br/>decides what is free"]
-      db[("SQLite<br/>bookings, calls, messages, settings")]
-    end
+flowchart TB
+  caller["Caller<br/>call page"] <-->|"voice"| conv
+  owner["Shop<br/>admin screens"] <--> engine
+  subgraph shop["Cloudflare: one Durable Object per shop"]
+    conv["Conversation"] -->|"find, hold, confirm"| engine["Booking engine<br/>decides what is free"]
+    engine --- db[("SQLite")]
   end
-  omnio["Soniox Omnio<br/>listens, thinks, speaks"]
-  google["Google login"]
-  calendar["Google Calendar<br/>one per staff member"]
-
-  caller <-->|"WebSocket: sound"| worker
-  owner -->|HTTPS| worker
-  worker -->|"OpenID Connect"| google
-  worker --- d1
-  worker <--> session
-  worker -->|"admin API"| engine
-  session <-->|"WebSocket: sound, tool calls"| omnio
-  session -->|"booking tools"| engine
-  engine --- db
-  phone -.- worker
-  engine <-->|"bookings, busy time"| calendar
+  conv <-->|"voice"| ai["Soniox Omnio<br/>listens, thinks, speaks"]
+  engine <-->|"bookings, busy time"| calendar["Google Calendar"]
 ```
 
 - Each shop has its own Durable Object, which handles one request at a time. That is what keeps simultaneous calls from taking the same slot.

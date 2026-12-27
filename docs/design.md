@@ -2,6 +2,39 @@
 
 日本語: [design.ja.md](design.ja.md) · Back to the [README](../README.md)
 
+## Parts
+
+```mermaid
+flowchart LR
+  caller["Caller<br/>call page in the browser"]
+  owner["Shop<br/>admin screens"]
+  phone["Phone network<br/>(planned)"]
+  subgraph cf["Cloudflare"]
+    worker["Worker<br/>routes, login"]
+    d1[("D1<br/>shops, admins, sessions")]
+    subgraph shop["Durable Object, one per shop"]
+      session["Conversation<br/>and its limits"]
+      engine["Booking engine<br/>decides what is free"]
+      db[("SQLite<br/>bookings, calls, messages, settings")]
+    end
+  end
+  omnio["Soniox Omnio<br/>listens, thinks, speaks"]
+  google["Google login"]
+  calendar["Google Calendar<br/>one per staff member"]
+
+  caller <-->|"WebSocket: sound"| worker
+  owner -->|HTTPS| worker
+  worker -->|"OpenID Connect"| google
+  worker --- d1
+  worker <--> session
+  worker -->|"admin API"| engine
+  session <-->|"WebSocket: sound, tool calls"| omnio
+  session -->|"booking tools"| engine
+  engine --- db
+  phone -.- worker
+  engine <-->|"bookings, busy time"| calendar
+```
+
 ## How a call works
 
 1. The caller opens the shop's link, `/c/<token>`, signs in with Google and presses the call button (`public/call/`).
