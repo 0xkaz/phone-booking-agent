@@ -14,11 +14,13 @@
       <p id="status" role="status">&nbsp;</p>
       <p id="timer" hidden></p>
 
-      <p id="intro">AI が声で予約・変更・取り消しを承ります。通話は録音されます。</p>
+      <p id="intro">AI が声で予約・変更・取り消しを承ります。通話は録音され、かけた人のアカウントと一緒に店が確かめます。</p>
+      <p id="account" hidden></p>
       <p id="fallback" hidden>お急ぎの方は <a id="phone"></a> へお電話ください。</p>
 
       <div class="controls">
         <button id="mute" type="button" aria-pressed="false" hidden>消音</button>
+        <a id="login" class="button" hidden>Google でログインしてかける</a>
         <button id="call" type="button" disabled>電話をかける</button>
         <button id="hangup" type="button" hidden>電話を切る</button>
       </div>

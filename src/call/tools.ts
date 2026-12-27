@@ -1,7 +1,9 @@
 import type { ShopConfig } from "../booking/config";
 import type { BookingEngine } from "../booking/engine";
 import { weekday } from "../booking/time";
+import { normalizeName, normalizePhone } from "../booking/customer";
 import type { Booking, ErrorCode, Result } from "../booking/types";
+import type { CallLog } from "./log";
 
 /** What the agent is told when a request is refused, and what to do next. */
 const REFUSALS: Partial<Record<ErrorCode, string>> = {
@@ -17,7 +19,7 @@ const REFUSALS: Partial<Record<ErrorCode, string>> = {
   booking_not_matched:
     "No booking matches the phone number, name and time together. Say only that it could not be found, without saying which detail was wrong. Check the details once more.",
   too_many_attempts:
-    "The booking could not be identified and no more attempts are allowed in this call. Ask the caller to phone the shop directly.",
+    "The booking could not be identified and no more attempts are allowed in this call. Offer to leave a message for the shop with leave_message.",
   booking_cancelled: "That booking is already cancelled.",
   booking_started: "That booking has already started, so it cannot be changed here.",
 };
@@ -35,6 +37,7 @@ export class BookingTools {
 
   constructor(
     private readonly engine: BookingEngine,
+    private readonly log: CallLog,
     private readonly callId: string,
     private readonly callerNumber: string | null,
   ) {}
@@ -107,6 +110,15 @@ export class BookingTools {
         const booking = this.pick(text("starts_at"));
         return booking ? this.remember(this.engine.cancel(booking.bookingId)) : NOT_KNOWN;
       }
+      case "leave_message": {
+        const phone = normalizePhone(text("phone") ?? this.callerNumber ?? "");
+        if (!phone) return { error: REFUSALS.invalid_phone! };
+        const summary = text("summary");
+        if (!summary) return { error: "Say in summary what the caller wants." };
+        const name = text("name");
+        this.log.leaveMessage(this.callId, name ? (normalizeName(name) ?? name.slice(0, 60)) : null, phone, summary.slice(0, 1000));
+        return { result: "The message was left. The shop will call back; do not promise when." };
+      }
       default:
         return { error: `There is no tool named ${name}.` };
     }
@@ -133,12 +145,12 @@ export class BookingTools {
 
 const NOT_KNOWN: ToolOutcome = {
   error:
-    "This call has not identified exactly one booking at that time. Use find_booking first; if it was already found, ask the caller to phone the shop.",
+    "This call has not identified exactly one booking at that time. Use find_booking first; if it was already found, leave a message for the shop with leave_message.",
 };
 
 function outcome<T>(result: Result<T>, describe: (value: T) => unknown): ToolOutcome {
   if (!result.ok) {
-    return { error: REFUSALS[result.error] ?? "The booking system could not do that. Ask the caller to phone the shop." };
+    return { error: REFUSALS[result.error] ?? "The booking system could not do that. Offer to leave a message with leave_message." };
   }
   const described = describe(result.value);
   return { result: typeof described === "string" ? described : JSON.stringify(described) };
@@ -214,6 +226,19 @@ export function toolDefinitions(config: ShopConfig, callerNumber: string | null)
       "Cancel a booking found with find_booking. Call only after the caller clearly said yes to cancelling it.",
       { starts_at: moment("Start time of the booking") },
       ["starts_at"],
+    ),
+    tool(
+      "leave_message",
+      "Ask the shop to call back about something you cannot settle. Call it once per matter, after the caller agrees.",
+      {
+        name: who.name,
+        phone: who.phone,
+        summary: {
+          type: "string",
+          description: "What the caller wants, in one or two Japanese sentences that staff can act on without hearing the call",
+        },
+      },
+      callerNumber ? ["summary"] : ["phone", "summary"],
     ),
     {
       ...tool("hang_up", "End the call. Say goodbye first, then call this.", {}, []),

@@ -8,10 +8,11 @@
   // A route, not a custom domain: the zone is at its limit of custom domains. It needs a proxied DNS record for the host.
   "routes": [{ "pattern": "phone-booking-agent.0xkaz.com/*", "zone_name": "0xkaz.com" }],
   "observability": { "enabled": true },
+  "build": { "command": "npm run build", "watch_dir": ["admin", "public"] },
   "assets": {
-    "directory": "./public/",
+    "directory": "./dist/",
     "binding": "ASSETS",
-    "run_worker_first": ["/c/*"]
+    "run_worker_first": ["/c/*", "/admin/*", "/api/*", "/auth/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "SHOP", "class_name": "Shop" }]
@@ -27,6 +28,10 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": { "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket" },
-  "secrets": { "required": ["SONIOX_API_KEY"] }
+  // DEMO_SHOP is the id of the shop that /demo leads to.
+  "vars": {
+    "DEMO_SHOP": "sample",
+    "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket"
+  },
+  "secrets": { "required": ["SONIOX_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] }
 }

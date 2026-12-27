@@ -1,25 +1,16 @@
 import { env, exports } from "cloudflare:workers";
-import { applyD1Migrations, type D1Migration } from "cloudflare:test";
-import { beforeAll, expect, inject, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
+import { beforeAll, expect, it } from "vitest";
+import { CallLog } from "../src/call/log";
+import { addShop, migrateDatabase, signIn } from "./database";
 import { sampleShop } from "./sample";
 
-declare module "vitest" {
-  interface ProvidedContext {
-    migrations: D1Migration[];
-  }
-}
-
 const TOKEN = "sample-token-0123456789";
-const get = (path: string, headers?: HeadersInit) =>
-  exports.default.fetch(new Request(`https://shop.example${path}`, { headers }));
-const dial = (token: string, origin = "https://shop.example") =>
-  get(`/c/${token}/socket`, { Upgrade: "websocket", Origin: origin });
-
-async function addShop(id: string, token: string, config = sampleShop) {
-  await env.DB.prepare("INSERT INTO shops (id, call_token, initial_config) VALUES (?, ?, ?)")
-    .bind(id, token, JSON.stringify(config))
-    .run();
-}
+const get = (path: string, headers?: HeadersInit, redirect?: RequestInit["redirect"]) =>
+  exports.default.fetch(new Request(`https://shop.example${path}`, { headers, redirect }));
+let caller: string;
+const dial = (token: string, cookie = caller, origin = "https://shop.example") =>
+  get(`/c/${token}/socket`, { Upgrade: "websocket", Origin: origin, Cookie: cookie });
 
 /** Waits for the reason the server gives when it ends the call. */
 async function endReason(response: Response): Promise<string> {
@@ -35,7 +26,8 @@ async function endReason(response: Response): Promise<string> {
 }
 
 beforeAll(async () => {
-  await applyD1Migrations(env.DB, inject("migrations"));
+  await migrateDatabase();
+  caller = await signIn("caller@example.com");
   await addShop("page-shop", TOKEN);
   await addShop("full-shop", "full-token-0123456789", { ...sampleShop, maxCallsPerDay: 0 });
 });
@@ -51,11 +43,15 @@ it("serves the call page only at the shop's link", async () => {
 });
 
 it("tells the page the shop's name and number, and nothing else", async () => {
-  expect(await (await get(`/c/${TOKEN}/shop`)).json()).toEqual({ name: "Sample Salon", phone: "03-0000-0000" });
+  expect(await (await get(`/c/${TOKEN}/shop`)).json()).toEqual({
+    name: "Sample Salon",
+    phone: "03-0000-0000",
+    account: null,
+  });
 });
 
 it("refuses calls placed from other sites", async () => {
-  expect((await dial(TOKEN, "https://elsewhere.example")).status).toBe(403);
+  expect((await dial(TOKEN, caller, "https://elsewhere.example")).status).toBe(403);
 });
 
 it("ends the call at once when the shop is out of calls for the day", async () => {
@@ -65,5 +61,50 @@ it("ends the call at once when the shop is out of calls for the day", async () =
 it("ends the call as failed, and records it, when Omnio cannot be reached", async () => {
   expect(await endReason(await dial(TOKEN))).toBe("failed");
   const calls = await env.SHOP.getByName("page-shop").listCalls(5);
-  expect(calls).toMatchObject([{ line: "web", endReason: "failed" }]);
+  expect(calls).toMatchObject([{ line: "web", account: "caller@example.com", endReason: "failed" }]);
+});
+
+it("places calls only for people who are signed in", async () => {
+  expect((await dial(TOKEN, "")).status).toBe(401);
+  // Saying who you are is not enough: only the Worker may set this.
+  const forged = { Upgrade: "websocket", Origin: "https://shop.example", "X-Caller-Account": "a@example.com" };
+  expect((await get(`/c/${TOKEN}/socket`, forged)).status).toBe(401);
+});
+
+it("allows an account three served calls a day, and an admin any number", async () => {
+  const somebody = await signIn("somebody@example.com");
+  const admin = await signIn("admin@example.com");
+  await env.DB.prepare("INSERT INTO admins (email) VALUES ('admin@example.com')").run();
+  const shop = env.SHOP.getByName("page-shop");
+  const callsLeft = async (cookie: string) => {
+    const page = (await (await get(`/c/${TOKEN}/shop`, { Cookie: cookie })).json()) as { account: { callsLeft: number } };
+    return page.account.callsLeft;
+  };
+  const serve = (account: string, times: number) =>
+    runInDurableObject(shop, (_shop, state) => {
+      const log = new CallLog(state.storage);
+      for (let i = 0; i < times; i++) {
+        const id = crypto.randomUUID();
+        log.start(id, "web", null, account);
+        log.connected(id, "i");
+        log.end(id, "completed");
+      }
+    });
+
+  expect(await endReason(await dial(TOKEN, somebody))).toBe("failed");
+  expect(await callsLeft(somebody)).toBe(3);
+  await serve("somebody@example.com", 3);
+  expect(await callsLeft(somebody)).toBe(0);
+  expect(await endReason(await dial(TOKEN, somebody))).toBe("account_limit");
+  expect(await callsLeft(caller)).toBe(3);
+
+  await serve("admin@example.com", 3);
+  expect(await callsLeft(admin)).toBeNull();
+  expect(await endReason(await dial(TOKEN, admin))).toBe("failed");
+});
+
+it("leads /demo to the call page of the demo shop", async () => {
+  expect((await get("/demo")).status).toBe(404);
+  await addShop("sample", "demo-token-0123456789");
+  expect((await get("/demo", {}, "manual")).headers.get("Location")).toBe("https://shop.example/c/demo-token-0123456789");
 });
