@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, type Me, type ShopConfig } from "./api";
-import { Loading, useData } from "./ui";
+import { shopTime } from "./format";
+import { Loading, prefetch, useData } from "./ui";
 import { Calls } from "./screens/Calls";
 import { Messages } from "./screens/Messages";
+import { More } from "./screens/More";
 import { Questions } from "./screens/Questions";
 import { Schedule } from "./screens/Schedule";
 import { Settings } from "./screens/Settings";
@@ -17,7 +19,10 @@ const TABS = [
   ["questions", "質問と答え"],
   ["usage", "利用ログ"],
   ["settings", "設定"],
+  ["more", "その他"],
 ] as const;
+/** On a phone, these are reached through "その他", so that the tabs fit in one row. */
+const UNDER_MORE = ["questions", "usage", "settings"];
 
 export interface ScreenProps {
   /** Path of the shop's data. */
@@ -37,6 +42,7 @@ const SCREENS: Record<string, (props: ScreenProps) => React.ReactNode> = {
   questions: Questions,
   usage: Usage,
   settings: Settings,
+  more: More,
 };
 
 const LOGIN_PROBLEMS: Record<string, string> = {
@@ -100,6 +106,12 @@ function ShopAdmin({ me, shop, onShop }: { me: Me; shop: Me["shops"][number]; on
   const base = `/api/shops/${shop.id}`;
   const { data: config, error, reload } = useData<ShopConfig>(`${base}/config`);
   const Screen = SCREENS[tab]!;
+  const timeZone = config?.timeZone;
+  useEffect(() => {
+    if (!timeZone) return;
+    const today = shopTime(Date.now(), timeZone).slice(0, 10);
+    prefetch([`${base}/day?date=${today}`, `${base}/messages`, `${base}/calls`]);
+  }, [base, timeZone]);
 
   const logOut = async () => {
     await api("/auth/logout", "POST");
@@ -122,7 +134,12 @@ function ShopAdmin({ me, shop, onShop }: { me: Me; shop: Me["shops"][number]; on
         )}
         <nav>
           {TABS.map(([id, label]) => (
-            <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}>
+            <a
+              key={id}
+              href={`#${id}`}
+              className={UNDER_MORE.includes(id) ? "under-more" : id === "more" ? "more" : undefined}
+              aria-current={tab === id || (id === "more" && UNDER_MORE.includes(tab)) ? "page" : undefined}
+            >
               {label}
             </a>
           ))}

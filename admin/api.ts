@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   slot_unavailable: "その時間は空いていません。",
   booking_started: "始まった予約は変えられません。",
   booking_cancelled: "この予約は、もう取り消されています。",
+  push_failed: "通知を送れませんでした。もう一度お試しください。",
   network: "通信できませんでした。接続を確かめてください。",
 };
 

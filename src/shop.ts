@@ -13,9 +13,11 @@ import type {
   Result,
 } from "./booking/types";
 import { CallLog } from "./call/log";
+import { noticeOf } from "./call/notice";
 import { CallSession } from "./call/session";
 import { BookingTools } from "./call/tools";
 import { WebLine } from "./call/web-line";
+import { notifyAdmins } from "./push";
 
 export const CALLER_ACCOUNT = "X-Caller-Account";
 export const CALLER_IS_ADMIN = "X-Caller-Is-Admin";
@@ -34,13 +36,10 @@ export class Shop extends DurableObject<Env> {
     this.log = new CallLog(ctx.storage);
   }
 
-  /** Applies the first config of a new shop and returns the one in use. */
+  /** Applies the first config of a new shop, or the parts an old one does not have yet, and returns the one in use. */
   open(initialConfig: ShopConfig): ShopConfig {
-    const existing = this.engine.getConfig();
-    if (existing) return existing;
-    const configured = this.engine.configure(initialConfig);
-    if (!configured.ok) throw new Error(`initial config: ${configured.detail}`);
-    return initialConfig;
+    if (!this.engine.adopt(initialConfig)) throw new Error("initial config is not valid");
+    return this.engine.getConfig()!;
   }
 
   configure(config: ShopConfig) {
@@ -150,14 +149,19 @@ export class Shop extends DurableObject<Env> {
       this.log.end(callId, "caller_hung_up");
       return;
     }
+    const tools = new BookingTools(this.engine, this.log, callId, line.callerNumber);
     const session = new CallSession({
       callId,
       config,
       line,
       omnio,
-      tools: new BookingTools(this.engine, this.log, callId, line.callerNumber),
+      tools,
       log: this.log,
-      onEnd: () => this.engine.releaseHold(callId),
+      onEnd: () => {
+        this.engine.releaseHold(callId);
+        const notice = noticeOf(config, callId, tools.changes);
+        if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
+      },
     });
     session.start();
     line.listen(session);

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { evictDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vitest";
 import { addDays, toLocal, weekday } from "../src/booking/time";
 import { sampleShop, hanako } from "./sample";
@@ -30,6 +30,18 @@ it("keeps bookings when the object is restarted", async () => {
   await shop.confirm({ holdId: hold.value.holdId, ...hanako });
   await evictDurableObject(shop);
   expect(await shop.listBookings(tuesday, tuesday)).toMatchObject({ ok: true, value: [{ status: "confirmed" }] });
+});
+
+it("takes over settings added later, and keeps what the shop has changed", async () => {
+  const shop = env.SHOP.getByName("shop-e");
+  const { questions, ...older } = sampleShop;
+  await runInDurableObject(shop, (_shop, { storage }) => {
+    storage.sql.exec("INSERT INTO config (id, json) VALUES (1, ?)", JSON.stringify(older));
+  });
+  expect((await shop.getConfig())!.questions).toEqual([]);
+  expect(await shop.open({ ...sampleShop, name: "Renamed" })).toMatchObject({ name: "Sample Salon", questions });
+  await shop.configure({ ...sampleShop, questions: [] });
+  expect((await shop.open(sampleShop)).questions).toEqual([]);
 });
 
 it("refuses to work before setup and reports config mistakes", async () => {

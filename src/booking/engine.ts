@@ -61,6 +61,13 @@ const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 const fail = (error: ErrorCode, detail?: string): { ok: false; error: ErrorCode; detail?: string } =>
   detail === undefined ? { ok: false, error } : { ok: false, error, detail };
 
+/** Settings written before these existed do not have them. */
+const withDefaults = (config: ShopConfig): ShopConfig => ({
+  ...config,
+  questions: config.questions ?? [],
+  maxCallsPerAccount: config.maxCallsPerAccount ?? 3,
+});
+
 /**
  * Decides what is free and what is booked for one shop. The conversation layer
  * only relays requests; every rule about slots is enforced here.
@@ -91,12 +98,18 @@ export class BookingEngine {
     return ok(null);
   }
 
+  /** Takes over settings that are not stored yet, because the shop is new or the setting is. */
+  adopt(initial: ShopConfig): boolean {
+    const row = this.sql.exec<{ json: string }>("SELECT json FROM config").toArray()[0];
+    const stored = row ? (JSON.parse(row.json) as Partial<ShopConfig>) : {};
+    if (Object.keys(initial).every((key) => key in stored)) return true;
+    return this.configure(withDefaults({ ...initial, ...stored })).ok;
+  }
+
   getConfig(): ShopConfig | null {
     const row = this.sql.exec<{ json: string }>("SELECT json FROM config").toArray()[0];
     if (!row) return null;
-    const config = JSON.parse(row.json) as ShopConfig;
-    // Settings saved before these existed do not have them.
-    return { ...config, questions: config.questions ?? [], maxCallsPerAccount: config.maxCallsPerAccount ?? 3 };
+    return withDefaults(JSON.parse(row.json) as ShopConfig);
   }
 
   findOpenings(query: OpeningsQuery): Result<Opening[]> {

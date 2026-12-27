@@ -2,13 +2,28 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, api } from "./api";
 import { SLOT, clock } from "./format";
 
-/** Loads a path and offers a reload. Keeps showing the old data while reloading. */
+/** The last data of every path, shown at once when a screen is opened again. */
+const cache = new Map<string, unknown>();
+
+async function load<T>(path: string): Promise<T> {
+  const data = await api<T>(path);
+  cache.set(path, data);
+  return data;
+}
+
+/** Loads paths ahead of the screens that need them. */
+export function prefetch(paths: string[]): void {
+  for (const path of paths) if (!cache.has(path)) load(path).catch(() => {});
+}
+
+/** Loads a path, and again whenever the page comes back into view. Shows the last data while loading. */
 export function useData<T>(path: string) {
   const [loaded, setLoaded] = useState<{ path: string; data?: T; error?: string }>({ path });
   const [round, setRound] = useState(0);
+  const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let current = true;
-    api<T>(path).then(
+    load<T>(path).then(
       (data) => current && setLoaded({ path, data }),
       (error: ApiError) => {
         if (error.code === "signed_out") location.reload();
@@ -19,9 +34,17 @@ export function useData<T>(path: string) {
       current = false;
     };
   }, [path, round]);
-  const reload = useCallback(() => setRound((n) => n + 1), []);
+  useEffect(() => {
+    const refresh = () => document.visibilityState === "visible" && reload();
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [reload]);
   const fresh = loaded.path === path;
-  return { data: fresh ? loaded.data : undefined, error: fresh ? loaded.error : undefined, reload };
+  return {
+    data: (fresh ? loaded.data : undefined) ?? (cache.get(path) as T | undefined),
+    error: fresh ? loaded.error : undefined,
+    reload,
+  };
 }
 
 /** Runs a change, and holds its progress and problem for display. */
