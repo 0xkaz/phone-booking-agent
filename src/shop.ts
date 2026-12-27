@@ -15,6 +15,7 @@ import type {
 import { CalendarSync } from "./calendar/sync";
 import { CallLog } from "./call/log";
 import { noticeOf } from "./call/notice";
+import type { Refusal } from "./call/records";
 import { CallSession } from "./call/session";
 import { BookingTools } from "./call/tools";
 import { WebLine } from "./call/web-line";
@@ -177,8 +178,12 @@ export class Shop extends DurableObject<Env> {
   private async answer(line: WebLine, unlimited: boolean): Promise<void> {
     const config = this.engine.getConfig();
     if (!config) return line.hangUp("failed");
-    if (this.log.countSince(startOfToday(config)) >= config.maxCallsPerDay) return line.hangUp("call_limit");
-    if (!unlimited && this.callsLeft(line.account) === 0) return line.hangUp("account_limit");
+    const refuse = (reason: Refusal) => {
+      this.log.refuse(line.kind, line.account, reason);
+      line.hangUp(reason);
+    };
+    if (this.log.countSince(startOfToday(config)) >= config.maxCallsPerDay) return refuse("call_limit");
+    if (!unlimited && this.callsLeft(line.account) === 0) return refuse("account_limit");
 
     const callId = crypto.randomUUID();
     this.log.start(callId, line.kind, line.callerNumber, line.account);

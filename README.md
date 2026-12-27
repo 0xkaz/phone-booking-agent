@@ -2,7 +2,7 @@
 
 **An AI that answers a salon's phone, talks with the caller in Japanese, and puts the booking in the schedule.**
 
-[Try the demo](https://phone-booking-agent.0xkaz.com) (sign in with Google, up to 3 calls a day) · [日本語](README.ja.md)
+[Try it](https://phone-booking-agent.0xkaz.com) (sign in with Google, up to 3 calls a day) · [日本語](README.ja.md)
 
 In a small shop, the phone rings while everyone's hands are full. This service takes the call instead. It finds a free time, reads the details back, and books, changes or cancels. When it cannot help, it takes a message so that the shop can call back.
 

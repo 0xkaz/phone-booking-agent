@@ -1,5 +1,5 @@
 import { migrate } from "../schema";
-import type { CallEntry, CallRecord, Message } from "./records";
+import { REFUSALS, type CallEntry, type CallRecord, type Message, type Refusal } from "./records";
 
 const CALL_COLUMNS = `id AS callId, line, caller_number AS callerNumber, account, started_at AS startedAt,
   ended_at AS endedAt, end_reason AS endReason, interaction_id AS interactionId`;
@@ -37,6 +37,13 @@ export class CallLog {
     this.sql.exec("UPDATE calls SET ended_at = ?, end_reason = ? WHERE id = ?", this.now(), reason, callId);
   }
 
+  /** A call that was turned away at a limit, for the usage log. */
+  refuse(line: string, account: string | null, reason: Refusal): void {
+    const callId = crypto.randomUUID();
+    this.start(callId, line, null, account);
+    this.end(callId, reason);
+  }
+
   /** Returns the entry's number, for `correct`. */
   add(callId: string, speaker: CallEntry["speaker"], text: string): number {
     const { seq } = this.sql
@@ -59,8 +66,16 @@ export class CallLog {
     else this.sql.exec("DELETE FROM call_entries WHERE call_id = ? AND seq = ?", callId, seq);
   }
 
+  /** Leaves out refused calls, which cost nothing. */
   countSince(from: number): number {
-    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM calls WHERE started_at >= ?", from).one().n;
+    return this.sql
+      .exec<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM calls
+         WHERE started_at >= ? AND (end_reason IS NULL OR end_reason NOT IN (${REFUSALS.map(() => "?").join()}))`,
+        from,
+        ...REFUSALS,
+      )
+      .one().n;
   }
 
   /** Leaves out calls that never reached Omnio, because those were not served. */

@@ -1,6 +1,6 @@
 import type { ScreenProps } from "../App";
 import type { CallSummary } from "../api";
-import { dayLabel, duration, ending, shopTime, timeOf } from "../format";
+import { dayLabel, duration, ending, isRefused, shopTime, timeOf } from "../format";
 import { Loading, useData } from "../ui";
 
 const lengthOf = (call: CallSummary) => (call.endedAt === null ? 0 : call.endedAt - call.startedAt);
@@ -39,22 +39,27 @@ export function Usage({ base, config }: ScreenProps) {
                     <th>アカウント</th>
                     <th className="number">今日</th>
                     <th className="number">合計</th>
+                    <th className="number">断った回数</th>
                     <th className="number">通話時間</th>
                     <th>最後に使った日時</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {[...people].map(([who, calls]) => (
-                    <tr key={who}>
-                      <td>{who}</td>
-                      <td className="number">
-                        {calls.filter((c) => shopTime(c.startedAt, config.timeZone).startsWith(today)).length}回
-                      </td>
-                      <td className="number">{calls.length}回</td>
-                      <td className="number">{Math.ceil(calls.reduce((sum, c) => sum + lengthOf(c), 0) / 60_000)}分</td>
-                      <td>{when(calls[0]!.startedAt)}</td>
-                    </tr>
-                  ))}
+                  {[...people].map(([who, calls]) => {
+                    const served = calls.filter((c) => !isRefused(c));
+                    return (
+                      <tr key={who}>
+                        <td>{who}</td>
+                        <td className="number">
+                          {served.filter((c) => shopTime(c.startedAt, config.timeZone).startsWith(today)).length}回
+                        </td>
+                        <td className="number">{served.length}回</td>
+                        <td className="number">{calls.length - served.length}回</td>
+                        <td className="number">{Math.ceil(calls.reduce((sum, c) => sum + lengthOf(c), 0) / 60_000)}分</td>
+                        <td>{when(calls[0]!.startedAt)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -79,15 +84,13 @@ export function Usage({ base, config }: ScreenProps) {
                       <td>{nameOf(call)}</td>
                       <td className="number">{duration(call)}</td>
                       <td>{ending(call)}</td>
-                      <td>
-                        <a href={`#calls/${call.callId}`}>通話を読む</a>
-                      </td>
+                      <td>{!isRefused(call) && <a href={`#calls/${call.callId}`}>通話を読む</a>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="quiet">新しい順に 200 件までの通話から出しています。</p>
+            <p className="quiet">新しい順に 200 件までの記録から出しています。上限で断った通話も入ります。</p>
           </section>
         </>
       )}

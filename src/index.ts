@@ -20,7 +20,7 @@ export default {
     const url = new URL(request.url);
     if (/^\/(api|auth)\//.test(url.pathname)) return handleAdmin(request, env);
     if (url.pathname.startsWith("/admin")) return page(await env.ASSETS.fetch(request));
-    if (url.pathname === "/demo") return demo(url, env);
+    if (url.pathname === "/try") return publicShop(url, env);
     const [, token, action] = /^\/c\/([\w-]{20,64})(?:\/(shop|socket))?$/.exec(url.pathname) ?? [];
     const row = token
       ? await env.DB.prepare("SELECT id, initial_config FROM shops WHERE call_token = ?")
@@ -61,9 +61,9 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** A public address for one shop's call page, so that its link need not be written anywhere. */
-async function demo(url: URL, env: Env): Promise<Response> {
+async function publicShop(url: URL, env: Env): Promise<Response> {
   const token = await env.DB.prepare("SELECT call_token FROM shops WHERE id = ?")
-    .bind(env.DEMO_SHOP)
+    .bind(env.PUBLIC_SHOP)
     .first<string>("call_token");
   if (!token) return new Response("Not found", { status: 404 });
   return new Response(null, { status: 302, headers: { Location: `${url.origin}/c/${token}`, "Cache-Control": "no-store" } });

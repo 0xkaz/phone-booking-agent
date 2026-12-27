@@ -1,3 +1,7 @@
+/** Ends of calls that were turned away at a limit, before the AI answered. */
+export const REFUSALS = ["account_limit", "call_limit"] as const;
+export type Refusal = (typeof REFUSALS)[number];
+
 export interface CallRecord {
   callId: string;
   line: string;

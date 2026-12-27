@@ -11,7 +11,7 @@ flowchart LR
   phone["Phone network<br/>(planned)"]
   subgraph cf["Cloudflare"]
     worker["Worker<br/>routes, login"]
-    d1[("D1<br/>shops, admins, sessions")]
+    d1[("D1<br/>shops, sessions")]
     subgraph shop["Durable Object, one per shop"]
       session["Conversation<br/>and its limits"]
       engine["Booking engine<br/>decides what is free"]
@@ -55,7 +55,7 @@ Omnio is billed by the minute, so the server limits its use. All limits can be c
 | `maxCallsPerDay` | Calls to the shop in a day, by everybody | Set per shop |
 | `maxCallMinutes` | Length of a call | Set per shop |
 
-A day starts at midnight on the shop's clock. Calls that never reached Omnio do not count towards an account's limit. When a call cannot be answered, the page shows the shop's phone number.
+A day starts at midnight on the shop's clock. Calls that never reached Omnio do not count towards an account's limit. Calls refused at a limit are kept in the usage log, and count towards none. When a call cannot be answered, the page shows the shop's phone number.
 
 ## How booking works
 

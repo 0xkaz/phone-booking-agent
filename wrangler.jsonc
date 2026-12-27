@@ -28,9 +28,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // DEMO_SHOP is the id of the shop that /demo leads to.
+  // PUBLIC_SHOP is the id of the shop that /try leads to.
   "vars": {
-    "DEMO_SHOP": "sample",
+    "PUBLIC_SHOP": "sample",
     "PUBLIC_URL": "https://phone-booking-agent.0xkaz.com",
     "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket"
   },

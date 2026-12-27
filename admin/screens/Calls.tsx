@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
 import type { CallDetail, CallSummary } from "../api";
-import { dayLabel, duration, ending, phoneLabel, shopTime, timeOf } from "../format";
+import { dayLabel, duration, ending, isRefused, phoneLabel, shopTime, timeOf } from "../format";
 import { Loading, useData } from "../ui";
 
 /** Calls that never reached the AI, so there is nothing to read. */
-const isEmpty = (call: CallSummary) => call.endReason === "failed" && call.interactionId === null;
+const isEmpty = (call: CallSummary) =>
+  isRefused(call) || (call.endReason === "failed" && call.interactionId === null);
 
 export function Calls({ base, config, detail }: ScreenProps) {
   const { data, error } = useData<CallSummary[]>(`${base}/calls`);

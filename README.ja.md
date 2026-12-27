@@ -2,7 +2,7 @@
 
 **美容室などの電話に AI が出て、声で話しながら予約を受けるサービスです。**
 
-[デモを試す](https://phone-booking-agent.0xkaz.com)（Google でログイン、1 日 3 回まで） ・ [English](README.md)
+[試してみる](https://phone-booking-agent.0xkaz.com)（Google でログイン、1 日 3 回まで） ・ [English](README.md)
 
 小さな店では、手が離せないときにも電話が鳴ります。その電話に、店の代わりに AI が出ます。空いている時間を探し、内容を読み上げて確かめてから、予約・変更・取り消しをします。答えられない用件は、店があとで折り返せるように残します。
 

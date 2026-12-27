@@ -56,6 +56,8 @@ it("refuses calls placed from other sites", async () => {
 
 it("ends the call at once when the shop is out of calls for the day", async () => {
   expect(await endReason(await dial("full-token-0123456789"))).toBe("call_limit");
+  const calls = await env.SHOP.getByName("full-shop").listCalls(5);
+  expect(calls).toMatchObject([{ account: "caller@example.com", endReason: "call_limit", interactionId: null }]);
 });
 
 it("ends the call as failed, and records it, when Omnio cannot be reached", async () => {
@@ -95,6 +97,7 @@ it("allows an account three served calls a day, and an admin any number", async 
   await serve("somebody@example.com", 3);
   expect(await callsLeft(somebody)).toBe(0);
   expect(await endReason(await dial(TOKEN, somebody))).toBe("account_limit");
+  expect(await shop.listCalls(1)).toMatchObject([{ account: "somebody@example.com", endReason: "account_limit" }]);
   expect(await callsLeft(caller)).toBe(3);
 
   await serve("admin@example.com", 3);
@@ -102,8 +105,8 @@ it("allows an account three served calls a day, and an admin any number", async 
   expect(await endReason(await dial(TOKEN, admin))).toBe("failed");
 });
 
-it("leads /demo to the call page of the demo shop", async () => {
-  expect((await get("/demo")).status).toBe(404);
-  await addShop("sample", "demo-token-0123456789");
-  expect((await get("/demo", {}, "manual")).headers.get("Location")).toBe("https://shop.example/c/demo-token-0123456789");
+it("leads /try to the call page of the public shop", async () => {
+  expect((await get("/try")).status).toBe(404);
+  await addShop("sample", "open-token-0123456789");
+  expect((await get("/try", {}, "manual")).headers.get("Location")).toBe("https://shop.example/c/open-token-0123456789");
 });

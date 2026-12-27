@@ -1,3 +1,4 @@
+import { REFUSALS } from "../src/call/records";
 import type { CallRecord } from "./api";
 
 const WEEKDAYS = "日月火水木金土";
@@ -42,5 +43,9 @@ const ENDINGS: Record<string, string> = {
   caller_hung_up: "客が切った",
   time_limit: "時間の上限",
   failed: "つながらなかった",
+  account_limit: "1 人の上限で断った",
+  call_limit: "店全体の上限で断った",
 };
+/** Turned away at a limit, so it does not count as use. */
+export const isRefused = (call: CallRecord) => (REFUSALS as readonly (string | null)[]).includes(call.endReason);
 export const ending = (call: CallRecord) => (call.endReason ? (ENDINGS[call.endReason] ?? "終了") : "");
