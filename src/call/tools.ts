@@ -29,11 +29,17 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 /** Outcome of a tool call as Omnio expects it: exactly one of the two, as text. */
 export type ToolOutcome = { result: string } | { error: string };
 
+/** Something a call left behind for the shop to know about. */
+export type CallChange =
+  | { kind: "booked" | "changed" | "cancelled"; booking: Booking }
+  | { kind: "message"; summary: string };
+
 /** The booking tools as one call sees them. The agent never handles booking ids. */
 export class BookingTools {
   private holdId: string | null = null;
   /** Bookings this caller made or was matched to. Only these can be changed. */
   private readonly known = new Map<string, Booking>();
+  private readonly changed = new Map<string, CallChange>();
 
   constructor(
     private readonly engine: BookingEngine,
@@ -41,6 +47,11 @@ export class BookingTools {
     private readonly callId: string,
     private readonly callerNumber: string | null,
   ) {}
+
+  /** What came of the call. A booking appears once, as it stands at the end. */
+  get changes(): CallChange[] {
+    return [...this.changed.values()];
+  }
 
   run(name: string, args: Record<string, unknown>): ToolOutcome {
     const text = (key: string) => (typeof args[key] === "string" && args[key] !== "" ? args[key] : undefined);
@@ -82,7 +93,7 @@ export class BookingTools {
           name: text("name") ?? "",
           phone: text("phone") ?? this.callerNumber ?? "",
         });
-        return this.remember(confirmed);
+        return this.remember(confirmed, "booked");
       }
       case "find_booking": {
         const matched = this.engine.lookup({
@@ -104,11 +115,12 @@ export class BookingTools {
             menuId: text("new_menu_id"),
             staffId: staffId === "anyone" ? null : staffId,
           }),
+          "changed",
         );
       }
       case "cancel_booking": {
         const booking = this.pick(text("starts_at"));
-        return booking ? this.remember(this.engine.cancel(booking.bookingId)) : NOT_KNOWN;
+        return booking ? this.remember(this.engine.cancel(booking.bookingId), "cancelled") : NOT_KNOWN;
       }
       case "leave_message": {
         const phone = normalizePhone(text("phone") ?? this.callerNumber ?? "");
@@ -117,6 +129,7 @@ export class BookingTools {
         if (!summary) return { error: "Say in summary what the caller wants." };
         const name = text("name");
         this.log.leaveMessage(this.callId, name ? (normalizeName(name) ?? name.slice(0, 60)) : null, phone, summary.slice(0, 1000));
+        this.changed.set(crypto.randomUUID(), { kind: "message", summary });
         return { result: "The message was left. The shop will call back; do not promise when." };
       }
       default:
@@ -124,8 +137,14 @@ export class BookingTools {
     }
   }
 
-  private remember(result: Result<Booking>): ToolOutcome {
-    if (result.ok) this.known.set(result.value.bookingId, result.value);
+  private remember(result: Result<Booking>, kind?: "booked" | "changed" | "cancelled"): ToolOutcome {
+    if (result.ok) {
+      const { bookingId } = result.value;
+      this.known.set(bookingId, result.value);
+      const madeInThisCall = this.changed.get(bookingId)?.kind === "booked";
+      if (kind === "cancelled" && madeInThisCall) this.changed.delete(bookingId);
+      else if (kind) this.changed.set(bookingId, { kind: madeInThisCall ? "booked" : kind, booking: result.value });
+    }
     return outcome(result, (b) => ({
       status: b.status,
       menu: b.menuName,

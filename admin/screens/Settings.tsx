@@ -3,6 +3,7 @@ import type { ScreenProps } from "../App";
 import type { ShopConfig } from "../api";
 import { SaveBar, useDraft } from "../draft";
 import { SLOT, dayLabel, weekdayName } from "../format";
+import { Notifications } from "../Notifications";
 import { Field, TimeSelect } from "../ui";
 
 type Hours = ShopConfig["hours"];
@@ -38,6 +39,11 @@ export function Settings(props: ScreenProps) {
           </Field>
         </div>
         <CallLink path={props.callPath} />
+      </section>
+
+      <section>
+        <h2>通知</h2>
+        <Notifications />
       </section>
 
       <section>

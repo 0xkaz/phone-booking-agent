@@ -187,3 +187,22 @@ it("shows a call with its transcript and message, and marks the message done", a
   await api("PATCH", `/shops/salon/messages/${message.messageId}`, { done: true });
   expect((await api("GET", "/shops/salon/messages")).body[0].doneAt).toBeGreaterThan(0);
 });
+
+it("subscribes a browser to notifications only when a first one gets through", async () => {
+  const { key } = (await api("GET", "/push")).body;
+  expect(key).toHaveLength(87);
+  // Any valid public key will do for a browser that is not there.
+  const subscription = { endpoint: "https://push.example/a", keys: { p256dh: key, auth: "BTBZMqHH6r4Tts7J_aSIgg" } };
+  const count = () => env.DB.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").first<number>("n");
+
+  expect((await api("POST", "/push", { ...subscription, endpoint: "http://push.example/a" })).status).toBe(400);
+  const service = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("no", { status: 403 }));
+  expect((await api("POST", "/push", subscription)).status).toBe(502);
+  expect(await count()).toBe(0);
+
+  service.mockImplementation(async () => new Response(null, { status: 201 }));
+  expect((await api("POST", "/push", subscription)).status).toBe(204);
+  expect(await count()).toBe(1);
+  expect((await api("DELETE", "/push", { endpoint: subscription.endpoint })).status).toBe(204);
+  expect(await count()).toBe(0);
+});

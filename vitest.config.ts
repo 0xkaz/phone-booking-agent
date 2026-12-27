@@ -1,6 +1,9 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+const vapidKey = JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey));
+
 export default defineConfig(async () => ({
   plugins: [
     cloudflareTest({
@@ -12,6 +15,7 @@ export default defineConfig(async () => ({
           SONIOX_API_KEY: "sample",
           GOOGLE_CLIENT_ID: "sample-client",
           GOOGLE_CLIENT_SECRET: "sample",
+          VAPID_KEY: vapidKey,
         },
       },
     }),

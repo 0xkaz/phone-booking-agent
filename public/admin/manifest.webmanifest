@@ -1,0 +1,8 @@
+{
+  "name": "予約の管理",
+  "start_url": "/admin/",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#f4f6f3",
+  "theme_color": "#f4f6f3"
+}

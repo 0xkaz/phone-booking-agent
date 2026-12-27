@@ -19,6 +19,7 @@ English: [README.md](README.md)
 | 管理画面と設定 | できた |
 | よくある質問と折り返し | できた |
 | ログイン、通話の上限、利用ログ | できた |
+| 新しい予約と折り返しの通知 | できた |
 | Google カレンダーとの同期 | 次 |
 | 電話番号の入口と、店への転送 | 予定 |
 
@@ -65,7 +66,7 @@ flowchart LR
 
 | | |
 |---|---|
-| AI | お電話ありがとうございます。サンプル美容室です。AIの自動応答が承ります。この通話は録音しています。ご用件をどうぞ。 |
+| AI | お電話ありがとうございます。サンプル美容室の AI 受付です。会話の内容は記録しています。ご用件をどうぞ。 |
 | 客 | カラーの予約をしたいんですけど、火曜の午前中って空いてますか。 |
 | AI | 29 日の火曜日ですね。お調べします。 |
 | *処理* | *`find_openings`：10:00、14:00 ほか* |
@@ -103,9 +104,13 @@ flowchart LR
 
 ![アカウントごと、通話ごとの利用](docs/images/admin-usage.png)
 
-**設定**：営業時間、担当者、メニューと工程、上限を変えられます。
+**設定**：営業時間、担当者、メニューと工程、上限、通知を変えられます。
 
 ![設定](docs/images/admin-settings.png)
+
+### 通知
+
+管理者は、使うブラウザごとに通知を受け取れます。通話で予約・変更・取り消し・折り返しがあると、店の Durable Object が Web Push で送ります（`src/push.ts`）。管理画面を閉じていても届きます。iPhone では、先に管理画面をホーム画面に追加します。
 
 ## 通話の仕組み
 
@@ -151,6 +156,7 @@ Node.js 22 以降が必要です。Git に入らない `.dev.vars` に次を書�
 SONIOX_API_KEY=...
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
+VAPID_KEY=...
 ```
 
 ```sh
@@ -165,7 +171,7 @@ npm run dev
 
 ## 公開
 
-1. [Google Cloud コンソール](https://console.cloud.google.com/auth/clients)で、種類が「ウェブ アプリケーション」の OAuth クライアントを作ります。リダイレクト URI は `https://<ホスト名>/auth/callback` です。アプリの公開ステータスが「テスト中」の間は、テストユーザーしかログインできません。だれでも通話できるようにするには、アプリを公開します。求める権限は `openid` と `email` だけです。
+1. [Google Cloud コンソール](https://console.cloud.google.com/auth/clients)で、種類が「ウェブ アプリケーション」の OAuth クライアントを作ります。リダイレクト URI は `https://<ホスト名>/auth/callback` です。求める権限は `openid` と `email` だけです。この場合は審査が要らず、公開ステータスが「テスト中」でも[だれでもログインできます](https://support.google.com/cloud/answer/15549945)。
 2. `wrangler.jsonc` の `routes` にホスト名を書き、次を実行します。
 
    ```sh
@@ -173,8 +179,11 @@ npm run dev
    npx wrangler secret put SONIOX_API_KEY
    npx wrangler secret put GOOGLE_CLIENT_ID
    npx wrangler secret put GOOGLE_CLIENT_SECRET
+   node scripts/vapid-key.mjs | npx wrangler secret put VAPID_KEY
    npx wrangler deploy
    ```
+
+   `VAPID_KEY` は通知の署名に使います。鍵を変えると、通知の登録がすべて無効になります。`wrangler.jsonc` の `PUBLIC_URL` には、サイトのアドレスを書きます。
 
 3. 管理者を小文字で登録します。管理者は、すべての店を見られます。
 
@@ -183,6 +192,8 @@ npm run dev
    ```
 
 店は D1 の `shops` の 1 行です。ID、`call_token`（英数字・`-`・`_` で 20〜64 文字）、最初の設定の JSON（`src/booking/config.ts` の `ShopConfig`）を入れます。その後の設定は、管理画面で変えます。`/demo` は、`wrangler.jsonc` の `DEMO_SHOP` に書いた店の通話ページへ移ります。
+
+あとから増えた設定で、店がまだ持っていないものは、最初の設定から取ります。
 
 公開し直すと、通話中の電話は切れます。
 

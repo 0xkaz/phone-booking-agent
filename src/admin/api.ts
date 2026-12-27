@@ -1,6 +1,7 @@
 import type { ShopConfig } from "../booking/config";
 import type { ChangeRequest, NewBlock, Result } from "../booking/types";
 import type { Shop } from "../shop";
+import { isSubscription, publicKey, push } from "../push";
 import { finishLogin, logOut, signedIn, startLogin } from "./auth";
 
 const LIST_LIMIT = 200;
@@ -27,22 +28,45 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response>
   if (!user.admin) return problem(403, "not_allowed");
   if (url.pathname === "/api/me" && reading) return Response.json({ email: user.email, shops: await listShops(env) }, NO_STORE);
 
+  if (url.pathname === "/api/push") return handlePush(request, user.email, env);
+
   const [, shopId, resource, id] = /^\/api\/shops\/([\w-]+)\/(\w+)(?:\/([\w-]+))?$/.exec(url.pathname) ?? [];
   if (!shopId) return problem(404, "not_found");
   const row = await env.DB.prepare("SELECT * FROM shops WHERE id = ?").bind(shopId).first<ShopRow>();
   if (!row) return problem(404, "not_found");
   const shop = env.SHOP.getByName(row.id);
 
-  let body: unknown = null;
-  if (!reading && request.method !== "DELETE") {
-    try {
-      body = await request.json();
-    } catch {
-      return problem(400, "invalid_input");
-    }
-    if (typeof body !== "object" || body === null) return problem(400, "invalid_input");
-  }
+  const body = reading || request.method === "DELETE" ? null : await bodyOf(request);
+  if (body === undefined) return problem(400, "invalid_input");
   return route(`${request.method} ${resource}${id ? "/id" : ""}`, shop, id ?? "", body, url.searchParams);
+}
+
+/** Notifications: the key to subscribe with, and subscribing and unsubscribing a browser. */
+async function handlePush(request: Request, email: string, env: Env): Promise<Response> {
+  if (request.method === "GET") return Response.json({ key: publicKey(env) }, NO_STORE);
+  const body = await bodyOf(request);
+  if (request.method === "DELETE") {
+    const endpoint = String((body as { endpoint?: unknown } | undefined)?.endpoint);
+    await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
+    return new Response(null, { status: 204 });
+  }
+  if (request.method !== "POST" || !isSubscription(body)) return problem(400, "invalid_input");
+  try {
+    await push(body, { title: "通知を始めました", body: "予約や折り返しが入ると、このように届きます。", hash: "#today" }, env);
+  } catch (error) {
+    console.error("could not send the first notification", error);
+    return problem(502, "push_failed");
+  }
+  await env.DB.prepare("INSERT OR REPLACE INTO push_subscriptions (endpoint, p256dh, auth, email) VALUES (?, ?, ?, ?)")
+    .bind(body.endpoint, body.keys.p256dh, body.keys.auth, email)
+    .run();
+  return new Response(null, { status: 204 });
+}
+
+/** The JSON object in the request, or undefined. */
+async function bodyOf(request: Request): Promise<object | undefined> {
+  const body: unknown = await request.json().catch(() => undefined);
+  return typeof body === "object" && body !== null ? body : undefined;
 }
 
 async function route(

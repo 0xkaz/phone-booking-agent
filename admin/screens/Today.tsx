@@ -1,6 +1,7 @@
 import type { ScreenProps } from "../App";
 import type { Day } from "../api";
 import { dayLabel, phoneLabel, shopTime, timeOf } from "../format";
+import { Notifications } from "../Notifications";
 import { Loading, useData } from "../ui";
 import { MessageList } from "./Messages";
 
@@ -11,6 +12,7 @@ export function Today(props: ScreenProps) {
   return (
     <>
       <h1>{dayLabel(today)}</h1>
+      <Notifications hint />
       <section>
         <h2>折り返す電話</h2>
         <MessageList {...props} openOnly />

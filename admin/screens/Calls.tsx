@@ -1,22 +1,29 @@
+import { useState } from "react";
 import type { ScreenProps } from "../App";
 import type { CallDetail, CallSummary } from "../api";
 import { dayLabel, duration, ending, phoneLabel, shopTime, timeOf } from "../format";
 import { Loading, useData } from "../ui";
 
+/** Calls that never reached the AI, so there is nothing to read. */
+const isEmpty = (call: CallSummary) => call.endReason === "failed" && call.interactionId === null;
+
 export function Calls({ base, config, detail }: ScreenProps) {
   const { data, error } = useData<CallSummary[]>(`${base}/calls`);
+  const [showEmpty, setShowEmpty] = useState(false);
+  const empty = data?.filter(isEmpty).length ?? 0;
+  const shown = data?.filter((call) => showEmpty || !isEmpty(call));
   return (
     <>
       <h1>通話の記録</h1>
       <div className={detail ? "split reading" : "split"}>
         <div className="split-list">
-          {!data ? (
+          {!shown ? (
             <Loading error={error} />
-          ) : data.length === 0 ? (
+          ) : shown.length === 0 ? (
             <p className="empty">通話はまだありません。</p>
           ) : (
             <ul className="rows">
-              {data.map((call) => {
+              {shown.map((call) => {
                 const at = shopTime(call.startedAt, config.timeZone);
                 return (
                   <li key={call.callId}>
@@ -44,6 +51,12 @@ export function Calls({ base, config, detail }: ScreenProps) {
                 );
               })}
             </ul>
+          )}
+          {empty > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />
+              つながらなかった通話も出す（{empty}件）
+            </label>
           )}
         </div>
         {detail ? (

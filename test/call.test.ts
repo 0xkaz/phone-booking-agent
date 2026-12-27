@@ -6,6 +6,7 @@ import type { ShopConfig } from "../src/booking/config";
 import type { CallLine, HangUpReason } from "../src/call/line";
 import { CallLog } from "../src/call/log";
 import { CallSession } from "../src/call/session";
+import { noticeOf } from "../src/call/notice";
 import { BookingTools } from "../src/call/tools";
 import { Clock, TUESDAY, sampleShop, unwrap } from "./sample";
 
@@ -40,6 +41,7 @@ function withCall(
     line: FakeLine;
     engine: BookingEngine;
     log: CallLog;
+    tools: BookingTools;
     /** What the session sent to Omnio. */
     sent: (Json | string)[];
     say(message: Json): void;
@@ -67,12 +69,13 @@ function withCall(
     });
     const say = (message: Json) => ours.send(JSON.stringify(message));
 
+    const tools = new BookingTools(engine, log, "call", callerNumber);
     const session = new CallSession({
       callId: "call",
       config,
       line,
       omnio,
-      tools: new BookingTools(engine, log, "call", callerNumber),
+      tools,
       log,
       onEnd: () => engine.releaseHold("call"),
     });
@@ -90,7 +93,7 @@ function withCall(
         return answer as Json;
       });
     };
-    await test({ session, line, engine, log, sent, say, use });
+    await test({ session, line, engine, log, tools, sent, say, use });
     session.callerHungUp();
   });
 }
@@ -110,7 +113,7 @@ it("opens the conversation in the line's own audio format", () =>
     });
     expect(create.opening.text).toContain("Sample Salon");
     expect(create.opening.text).toContain("AI");
-    expect(create.opening.text).toContain("録音");
+    expect(create.opening.text).toContain("記録");
     expect(create.instructions).toContain("- Monday: closed");
   }));
 
@@ -217,4 +220,24 @@ it("knows the shop's answers, and leaves a message for the rest", () =>
     expect(log.messages(10)).toMatchObject([
       { callId: "call", name: "ヤマダ ハナコ", phone: "09000000001", summary: "着付けの相談", doneAt: null },
     ]);
+  }));
+
+it("tells the shop what came of a call, once per booking", () =>
+  withCall(async ({ use, tools }) => {
+    const notice = () => noticeOf(sampleShop, "call", tools.changes);
+    await use("find_openings", { menu_id: "cut", from_date: TUESDAY });
+    expect(notice()).toBeNull();
+
+    await use("hold_slot", { menu_id: "cut", starts_at: at("15:00") });
+    await use("confirm_booking", who);
+    await use("change_booking", { current_starts_at: at("15:00"), new_starts_at: at("16:00") });
+    await use("leave_message", { phone: "090-0000-0001", summary: "着付けの相談" });
+    expect(notice()).toMatchObject({
+      title: "Sample Salon",
+      body: "新しい予約：1月12日（火）16:00 Cut、ヤマダ ハナコ 様、担当 Aoki\n折り返し：着付けの相談",
+      hash: "#calls/call",
+    });
+
+    await use("cancel_booking", { starts_at: at("16:00") });
+    expect(notice()!.body).toBe("折り返し：着付けの相談");
   }));

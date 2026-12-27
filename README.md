@@ -19,6 +19,7 @@ Shops, people and phone numbers in the pictures and examples are sample data.
 | Admin screens and settings | Done |
 | Common questions and callbacks | Done |
 | Login, call limits and usage log | Done |
+| Notifications of new bookings and messages | Done |
 | Google Calendar sync | Next |
 | Phone number entry point and call transfer | Planned |
 
@@ -65,7 +66,7 @@ The transcript the shop sees, with what the program did in between:
 
 | | |
 |---|---|
-| AI | お電話ありがとうございます。サンプル美容室です。AIの自動応答が承ります。この通話は録音しています。ご用件をどうぞ。 |
+| AI | お電話ありがとうございます。サンプル美容室の AI 受付です。会話の内容は記録しています。ご用件をどうぞ。 |
 | Caller | カラーの予約をしたいんですけど、火曜の午前中って空いてますか。 |
 | AI | 29 日の火曜日ですね。お調べします。 |
 | *Program* | *`find_openings`: 10:00, 14:00, ...* |
@@ -103,9 +104,13 @@ At `/admin/`, for Google accounts registered as admins (`admin/`, React).
 
 ![Usage by account and by call](docs/images/admin-usage.png)
 
-**Settings** (設定). Opening hours, staff, menus and their phases, and limits.
+**Settings** (設定). Opening hours, staff, menus and their phases, limits, and notifications.
 
 ![Settings](docs/images/admin-settings.png)
+
+### Notifications
+
+Each admin can turn on notifications per browser. When a call ends with a booking, a change, a cancellation or a message, the shop's Durable Object sends it by Web Push (`src/push.ts`), which also arrives while the admin screens are closed. On an iPhone, add the admin page to the Home Screen first.
 
 ## How a call works
 
@@ -151,6 +156,7 @@ Requires Node.js 22 or later. Put these in `.dev.vars`, which Git ignores; any v
 SONIOX_API_KEY=...
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
+VAPID_KEY=...
 ```
 
 ```sh
@@ -165,7 +171,7 @@ npm run dev
 
 ## Deployment
 
-1. Create an OAuth client of type *Web application* in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with the redirect URI `https://<host>/auth/callback`. While the app's publishing status is *Testing*, only its test users can sign in; publish it to let anybody place calls. It asks only for `openid` and `email`.
+1. Create an OAuth client of type *Web application* in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with the redirect URI `https://<host>/auth/callback`. It asks only for `openid` and `email`. Such an app needs no review, and [anybody can sign in](https://support.google.com/cloud/answer/15549945) even while its publishing status is *Testing*.
 2. Set the hostname under `routes` in `wrangler.jsonc`, then:
 
    ```sh
@@ -173,8 +179,11 @@ npm run dev
    npx wrangler secret put SONIOX_API_KEY
    npx wrangler secret put GOOGLE_CLIENT_ID
    npx wrangler secret put GOOGLE_CLIENT_SECRET
+   node scripts/vapid-key.mjs | npx wrangler secret put VAPID_KEY
    npx wrangler deploy
    ```
+
+   `VAPID_KEY` signs notifications. Keep it: a new key ends every subscription. Set `PUBLIC_URL` in `wrangler.jsonc` to the address of the site.
 
 3. Register an admin, in lower case. Admins see every shop.
 
@@ -183,6 +192,8 @@ npm run dev
    ```
 
 A shop is a row in the D1 table `shops`: an id, a `call_token` of 20 to 64 letters, digits, `-` or `_`, and its first settings as JSON (`ShopConfig` in `src/booking/config.ts`). After that, settings are changed in the admin screens. `/demo` leads to the call page of the shop named by `DEMO_SHOP` in `wrangler.jsonc`.
+
+A setting that a shop does not have yet, because it was added later, is taken from the first settings.
 
 Deploying disconnects calls in progress.
 
