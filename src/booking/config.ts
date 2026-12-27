@@ -29,6 +29,12 @@ export interface Menu {
   staffIds?: string[];
 }
 
+/** An answer the shop gives to a common question. */
+export interface Question {
+  question: string;
+  answer: string;
+}
+
 export interface ShopConfig {
   name: string;
   /** The shop's own number, shown when a call cannot be answered. */
@@ -38,6 +44,7 @@ export interface ShopConfig {
   closedDates: string[];
   staff: Staff[];
   menus: Menu[];
+  questions: Question[];
   /** Lets another customer be served during a "wait" phase. */
   allowOverlap: boolean;
   /** How long a held slot stays reserved without being confirmed. */
@@ -47,7 +54,11 @@ export interface ShopConfig {
   /** Calls are billed by the minute, so both of these cap the cost. */
   maxCallMinutes: number;
   maxCallsPerDay: number;
+  /** Calls one Google account can place from the call page in a day. Admins are not limited. */
+  maxCallsPerAccount: number;
 }
+
+const MAX_CONFIG_LENGTH = 30_000;
 
 /** Returns what is wrong with a config, or null when it is usable. */
 export function configProblem(config: ShopConfig): string | null {
@@ -64,6 +75,17 @@ export function configProblem(config: ShopConfig): string | null {
   }
   if (!Number.isInteger(config.maxCallsPerDay) || config.maxCallsPerDay < 0) {
     return "maxCallsPerDay must be a whole number";
+  }
+  if (!Number.isInteger(config.maxCallsPerAccount) || config.maxCallsPerAccount < 0) {
+    return "maxCallsPerAccount must be a whole number";
+  }
+  if (!config.questions.every((q) => q.question.trim() && q.answer.trim())) {
+    return "questions has an empty question or answer";
+  }
+  // The agent's instructions have a fixed size, and everything here goes into them.
+  if (JSON.stringify(config).length > MAX_CONFIG_LENGTH) return "the settings are too long";
+  if (![...config.staff, ...config.menus].every((item) => item.id && item.name.trim())) {
+    return "a staff member or menu has no name";
   }
   const staffIds = new Set(config.staff.map((s) => s.id));
   if (staffIds.size !== config.staff.length) return "staff ids are not unique";

@@ -67,6 +67,24 @@ const MIGRATIONS = [
     PRIMARY KEY (call_id, seq)
   );
   `,
+  `
+  CREATE TABLE messages (
+    id TEXT PRIMARY KEY,
+    call_id TEXT NOT NULL,
+    name TEXT,
+    phone TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    done_at INTEGER
+  );
+  CREATE INDEX messages_by_time ON messages (created_at);
+  CREATE INDEX bookings_by_call ON bookings (call_id);
+  `,
+  `
+  -- The Google account a browser call was placed with.
+  ALTER TABLE calls ADD COLUMN account TEXT;
+  CREATE INDEX calls_by_account ON calls (account, started_at);
+  `,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {

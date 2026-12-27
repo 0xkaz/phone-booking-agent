@@ -14,6 +14,7 @@ import {
   type LocalMoment,
 } from "./time";
 import type {
+  Block,
   Booking,
   ChangeRequest,
   ConfirmRequest,
@@ -76,7 +77,12 @@ export class BookingEngine {
   }
 
   configure(config: ShopConfig): Result<null> {
-    const problem = configProblem(config);
+    let problem: string | null;
+    try {
+      problem = configProblem(config);
+    } catch {
+      problem = "a setting is missing or of the wrong type";
+    }
     if (problem) return fail("invalid_config", problem);
     this.sql.exec(
       "INSERT INTO config (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json",
@@ -87,7 +93,10 @@ export class BookingEngine {
 
   getConfig(): ShopConfig | null {
     const row = this.sql.exec<{ json: string }>("SELECT json FROM config").toArray()[0];
-    return row ? (JSON.parse(row.json) as ShopConfig) : null;
+    if (!row) return null;
+    const config = JSON.parse(row.json) as ShopConfig;
+    // Settings saved before these existed do not have them.
+    return { ...config, questions: config.questions ?? [], maxCallsPerAccount: config.maxCallsPerAccount ?? 3 };
   }
 
   findOpenings(query: OpeningsQuery): Result<Opening[]> {
@@ -349,6 +358,39 @@ export class BookingEngine {
     });
   }
 
+  /** Bookings made in one call, including those cancelled since. */
+  bookingsOfCall(callId: string): Booking[] {
+    const config = this.getConfig();
+    if (!config) return [];
+    return this.sql
+      .exec<BookingRow>("SELECT * FROM bookings WHERE call_id = ? AND status <> 'held' ORDER BY starts_at", callId)
+      .toArray()
+      .map((row) => toBooking(row, config));
+  }
+
+  /** Blocks that touch a day. */
+  listBlocks(date: string): Result<Block[]> {
+    return this.run((config) => {
+      const from = isDate(date) ? toEpoch(date, 0, config.timeZone) : null;
+      if (from === null) return fail("invalid_input");
+      const blocks = this.sql
+        .exec<{ id: string; staff_id: string | null; starts_at: number; ends_at: number }>(
+          "SELECT * FROM blocks WHERE ends_at > ? AND starts_at < ? ORDER BY starts_at",
+          from,
+          from + 48 * SLOT_MS,
+        )
+        .toArray();
+      return ok(
+        blocks.map((b) => ({
+          blockId: b.id,
+          staffId: b.staff_id,
+          startsAt: toLocal(b.starts_at, config.timeZone),
+          endsAt: toLocal(b.ends_at, config.timeZone),
+        })),
+      );
+    });
+  }
+
   /** Closes a stretch of time. Bookings already made in it are left alone. */
   addBlock(block: NewBlock): Result<{ blockId: string }> {
     return this.run((config) => {
@@ -572,5 +614,6 @@ function toBooking(row: BookingRow, config: ShopConfig): Booking {
     endsAt: toLocal(row.ends_at, config.timeZone),
     name: row.name!,
     phone: row.phone!,
+    phases: JSON.parse(row.phases) as Phase[],
   };
 }

@@ -9,19 +9,29 @@ const ENDINGS = {
   caller_hung_up: "通話を終了しました",
   time_limit: "通話時間の上限になったため、終了しました",
   call_limit: "本日の受付は終了しました",
+  account_limit: "このアカウントでかけられる、今日の回数を使い切りました",
   failed: "ただいま電話に出られません",
   microphone: "マイクを使えません。ブラウザの設定でマイクを許可してください",
 };
 /** Endings that leave the caller without help, so the shop's number is shown. */
-const UNSERVED = ["time_limit", "call_limit", "failed", "microphone"];
+const UNSERVED = ["time_limit", "call_limit", "account_limit", "failed", "microphone"];
+
+const LOGIN_PROBLEMS = {
+  not_ready: "ただいまログインできません",
+  failed: "ログインできませんでした。もう一度お試しください",
+};
 
 /** The call in progress, or null. */
 let current = null;
+/** The Google account in use, or null before login. */
+let account = null;
 
 function show(state, status) {
   document.body.dataset.state = state;
   const busy = state === "ringing" || state === "talking";
-  callButton.hidden = busy;
+  callButton.hidden = busy || !account;
+  element("login").hidden = busy || account !== null;
+  element("account").hidden = busy || !account;
   hangUpButton.hidden = !busy;
   muteButton.hidden = state !== "talking";
   element("intro").hidden = busy;
@@ -116,6 +126,35 @@ function end(reason) {
   callButton.textContent = "もう一度かける";
   element("fallback").hidden = !UNSERVED.includes(reason);
   callButton.focus();
+  loadShop().catch(() => {});
+}
+
+async function loadShop() {
+  const response = await fetch(`${base}/shop`);
+  if (!response.ok) throw new Error(String(response.status));
+  const shop = await response.json();
+  if (current) return;
+  account = shop.account;
+  document.title = `${shop.name}に電話で予約`;
+  element("shop").textContent = shop.name;
+  element("phone").textContent = shop.phone;
+  element("phone").href = `tel:${shop.phone}`;
+  if (account) {
+    const { email, callsLeft } = account;
+    const left = callsLeft === null ? "" : `・今日はあと ${callsLeft} 回`;
+    const logOutButton = document.createElement("button");
+    logOutButton.type = "button";
+    logOutButton.textContent = "ログアウト";
+    logOutButton.addEventListener("click", logOut);
+    element("account").replaceChildren(`${email}${left} `, logOutButton);
+    callButton.disabled = callsLeft === 0;
+  }
+  show("idle", element("status").textContent);
+}
+
+async function logOut() {
+  await fetch("/auth/logout", { method: "POST" });
+  location.reload();
 }
 
 callButton.addEventListener("click", call);
@@ -129,16 +168,11 @@ muteButton.addEventListener("click", () => {
 });
 addEventListener("pagehide", () => current && end("caller_hung_up"));
 
+element("login").href = `/auth/login?next=${encodeURIComponent(base)}`;
 try {
-  const response = await fetch(`${base}/shop`);
-  if (!response.ok) throw new Error(String(response.status));
-  const shop = await response.json();
-  document.title = `${shop.name}に電話で予約`;
-  element("shop").textContent = shop.name;
-  element("phone").textContent = shop.phone;
-  element("phone").href = `tel:${shop.phone}`;
-  show("idle", "");
-  callButton.disabled = false;
+  await loadShop();
+  const problem = new URLSearchParams(location.search).get("login");
+  if (problem && !account) show("idle", LOGIN_PROBLEMS[problem] ?? LOGIN_PROBLEMS.failed);
 } catch {
-  show("idle", "ページを開けませんでした。時間をおいて読み込み直してください");
+  element("status").textContent = "ページを開けませんでした。時間をおいて読み込み直してください";
 }

@@ -1,3 +1,5 @@
+import type { Phase } from "./config";
+
 /**
  * Dates and times in requests and results are on the shop's clock:
  * "YYYY-MM-DD" and "YYYY-MM-DDTHH:mm".
@@ -100,6 +102,7 @@ export interface Booking {
   endsAt: string;
   name: string;
   phone: string;
+  phases: Phase[];
 }
 
 export interface NewBlock {
@@ -107,4 +110,8 @@ export interface NewBlock {
   staffId: string | null;
   startsAt: string;
   endsAt: string;
+}
+
+export interface Block extends NewBlock {
+  blockId: string;
 }
