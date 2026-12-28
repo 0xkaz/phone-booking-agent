@@ -14,7 +14,7 @@ declare module "vitest" {
 export async function prepare(admins = ""): Promise<void> {
   await applyD1Migrations(env.DB, inject("migrations"));
   await setAdmins(admins);
-  await setSharedKey(env.SHARED_GOOGLE_CLIENT_ID, "login-client");
+  await setSharedKey(env.SHARED_GOOGLE_CLIENT_ID, "oauth-client");
   await setSharedKey(env.SHARED_GOOGLE_CLIENT_SECRET, "sample");
   await setSharedKey(env.SHARED_SONIOX_API_KEY, "sample");
 }

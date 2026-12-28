@@ -1,3 +1,4 @@
+import { oauthClient, type OAuthClient } from "../oauth";
 import { adminEmails } from "./admins";
 
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -6,20 +7,6 @@ const SESSION_COOKIE = "__Host-session";
 const LOGIN_COOKIE = "__Host-login";
 const SESSION_SECONDS = 14 * 24 * 60 * 60;
 const LOGIN_SECONDS = 10 * 60;
-
-/** An OAuth client registered with Google. */
-interface Client {
-  id: string;
-  secret: string;
-}
-
-/** Shared by several services, so it must only ask who somebody is. */
-async function loginClient(env: Env): Promise<Client> {
-  const [id, secret] = await Promise.all([env.SHARED_GOOGLE_CLIENT_ID.get(), env.SHARED_GOOGLE_CLIENT_SECRET.get()]);
-  return { id, secret };
-}
-
-const calendarClient = (env: Env): Client => ({ id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET });
 
 const cookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
@@ -39,21 +26,21 @@ const RETURN_PATH = /^\/(?:admin\/|c\/[\w-]{20,64})$/;
 export async function startLogin(url: URL, env: Env): Promise<Response> {
   const next = url.searchParams.get("next") ?? ADMIN_PAGE;
   if (!RETURN_PATH.test(next)) return new Response("Bad request", { status: 400 });
-  const client = await loginClient(env).catch((error: unknown) => console.error("no OAuth client for login", error));
+  const client = await oauthClient(env).catch((error: unknown) => console.error("no OAuth client for login", error));
   if (!client) return goBack(next, "not_ready");
   return askGoogle(url, client, next, { scope: "openid email", prompt: "select_account" });
 }
 
 /** Asks an admin for lasting access to the calendars of a shop. Kept apart from login, which must not ask for them. */
-export function startCalendar(url: URL, shopId: string, env: Env): Response {
-  return askGoogle(url, calendarClient(env), `${CALENDAR_PURPOSE}${shopId}`, {
+export async function startCalendar(url: URL, shopId: string, env: Env): Promise<Response> {
+  return askGoogle(url, await oauthClient(env), `${CALENDAR_PURPOSE}${shopId}`, {
     scope: ["openid", "email", ...CALENDAR_SCOPES].join(" "),
     prompt: "consent select_account",
     access_type: "offline",
   });
 }
 
-function askGoogle(url: URL, client: Client, purpose: string, request: Record<string, string>): Response {
+function askGoogle(url: URL, client: OAuthClient, purpose: string, request: Record<string, string>): Response {
   const state = randomToken();
   const nonce = randomToken();
   const query = new URLSearchParams({
@@ -81,7 +68,7 @@ export async function finishLogin(request: Request, env: Env): Promise<Response>
   const code = url.searchParams.get("code");
   if (!state || !nonce || !code || url.searchParams.get("state") !== state) return goBack(next, "failed");
   const calendarOf = next.startsWith(CALENDAR_PURPOSE) ? next.slice(CALENDAR_PURPOSE.length) : null;
-  const client = calendarOf === null ? await loginClient(env) : calendarClient(env);
+  const client = await oauthClient(env);
 
   const answer = await fetch(TOKEN_URL, {
     method: "POST",

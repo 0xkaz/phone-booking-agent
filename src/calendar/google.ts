@@ -1,4 +1,5 @@
 import { toEpoch } from "../booking/time";
+import { oauthClient } from "../oauth";
 
 /** The parts of the Google Calendar API that the sync uses. */
 
@@ -145,13 +146,14 @@ export class GoogleCalendar {
 
   private async token(): Promise<string> {
     if (this.access && this.access.until > Date.now()) return this.access.token;
+    const client = await oauthClient(this.env);
     const response = await fetch(TOKEN_URL, {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: this.refreshToken,
-        client_id: this.env.GOOGLE_CLIENT_ID,
-        client_secret: this.env.GOOGLE_CLIENT_SECRET,
+        client_id: client.id,
+        client_secret: client.secret,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

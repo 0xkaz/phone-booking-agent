@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { BookingEngine } from "../src/booking/engine";
 import { CalendarSync } from "../src/calendar/sync";
+import { prepare } from "./database";
 import { Clock, TUESDAY, hanako, sampleShop, unwrap } from "./sample";
 
 type Event = Record<string, any>;
@@ -65,6 +66,7 @@ const period = (from: string, to: string) => ({
 });
 
 let google: FakeGoogle;
+beforeAll(() => prepare());
 beforeEach(() => {
   google = new FakeGoogle();
   vi.spyOn(globalThis, "fetch").mockImplementation(google.answer as typeof fetch);

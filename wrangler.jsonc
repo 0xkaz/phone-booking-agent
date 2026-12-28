@@ -57,6 +57,5 @@
       "secret_name": "DEMO2027_SONIOX_API_KEY"
     }
   ],
-  // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are only for connecting calendars. Login uses the shared client.
-  "secrets": { "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "VAPID_KEY"] }
+  "secrets": { "required": ["VAPID_KEY"] }
 }

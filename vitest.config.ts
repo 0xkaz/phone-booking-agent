@@ -12,8 +12,6 @@ export default defineConfig(async () => ({
       miniflare: {
         bindings: {
           OMNIO_URL: "http://127.0.0.1:9",
-          GOOGLE_CLIENT_ID: "calendar-client",
-          GOOGLE_CLIENT_SECRET: "sample",
           VAPID_KEY: vapidKey,
         },
       },
