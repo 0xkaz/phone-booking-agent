@@ -60,7 +60,13 @@ export function App() {
       setMe(null);
     });
   }, []);
-  if (me === undefined) return null;
+  if (me === undefined) {
+    return (
+      <main className="login">
+        <Loading />
+      </main>
+    );
+  }
   if (me === null) return <Login problem={problem} />;
   return <Admin me={me} />;
 }
