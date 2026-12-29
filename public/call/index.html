@@ -14,7 +14,19 @@
       <p id="status" role="status">&nbsp;</p>
       <p id="timer" hidden></p>
 
+      <section id="result" hidden>
+        <h2>この通話の結果</h2>
+        <ul></ul>
+      </section>
+
       <p id="intro">AI が声で予約・変更・取り消しを承ります。会話の内容は、かけた人のアカウントと一緒に記録され、店が確かめます。</p>
+      <p id="trial" hidden>試すための、実在しない店です。AI に名前と電話番号を聞かれたら、本物ではなく、作り物を答えてください。</p>
+
+      <section id="bookings" hidden>
+        <h2>あなたの予約</h2>
+        <ul></ul>
+      </section>
+
       <p id="account" hidden></p>
       <p id="fallback" hidden>お急ぎの方は <a id="phone"></a> へお電話ください。</p>
 
@@ -24,6 +36,7 @@
         <button id="call" type="button" disabled>電話をかける</button>
         <button id="hangup" type="button" hidden>電話を切る</button>
       </div>
+      <footer id="links"><a href="/privacy">プライバシーポリシー</a><a href="/terms">利用規約</a></footer>
     </main>
   </body>
 </html>

@@ -69,7 +69,7 @@ describe("hold and confirm", () => {
       clock.set(at("10:00"));
       const attempt = (startsAt: string) => engine.hold({ callId: "c", menuId: "cut", startsAt });
       expect(attempt(at("14:10"))).toMatchObject({ error: "slot_unavailable" });
-      expect(attempt(at("18:30"))).toMatchObject({ error: "slot_unavailable" });
+      expect(attempt(at("18:30"))).toMatchObject({ error: "outside_hours" });
       expect(attempt(at("10:30"))).toMatchObject({ error: "too_soon" });
       expect(attempt("2027-04-06T10:00")).toMatchObject({ error: "too_far_ahead" });
       expect(attempt("tomorrow")).toMatchObject({ error: "invalid_input" });
@@ -223,5 +223,58 @@ describe("cancel", () => {
       clock.set(at("10:00"));
       expect(engine.cancel(bookingId)).toMatchObject({ error: "booking_started" });
       expect(engine.cancel("nope")).toMatchObject({ error: "booking_not_found" });
+    }));
+});
+
+describe("reasons and the shop's own entries", () => {
+  it("says why a time cannot be booked", () =>
+    withEngine(({ engine, book }) => {
+      const attempt = (startsAt: string, staffId?: string) => engine.hold({ callId: "c", menuId: "cut", startsAt, staffId });
+      expect(attempt("2027-01-18T11:00")).toMatchObject({ error: "closed_day" }); // A Monday.
+      expect(attempt("2027-01-20T11:00")).toMatchObject({ error: "closed_day" });
+      expect(attempt(at("09:00"))).toMatchObject({ error: "outside_hours" });
+      expect(attempt(at("11:00"), "baba")).toMatchObject({ error: "staff_off" });
+      book("cut", at("11:00"));
+      expect(attempt(at("11:00"), "aoki")).toMatchObject({ error: "slot_unavailable" });
+    }));
+
+  it("lets the shop enter and correct a visit that is running, but not callers", () =>
+    withEngine(({ engine, clock }) => {
+      clock.set(at("13:10"));
+      const request = { callId: "c", menuId: "cut", startsAt: at("13:00") };
+      expect(engine.hold(request)).toMatchObject({ error: "too_soon" });
+      expect(engine.hold({ ...request, startsAt: at("12:30") }, "shop")).toMatchObject({ error: "too_soon" });
+      const { holdId } = unwrap(engine.hold(request, "shop"));
+      const { bookingId, staffId } = unwrap(engine.confirm({ holdId, ...hanako }));
+
+      const other = staffId === "aoki" ? "baba" : "aoki";
+      clock.set(at("13:40"));
+      expect(engine.change({ bookingId, staffId: other })).toMatchObject({ error: "booking_started" });
+      expect(unwrap(engine.change({ bookingId, staffId: other }, "shop"))).toMatchObject({ staffId: other, startsAt: at("13:00") });
+      expect(engine.cancel(bookingId)).toMatchObject({ error: "booking_started" });
+      clock.set(at("14:00"));
+      expect(engine.cancel(bookingId, "shop")).toMatchObject({ error: "booking_started" });
+      clock.set(at("13:50"));
+      expect(engine.cancel(bookingId, "shop").ok).toBe(true);
+    }));
+
+  it("finds the bookings that new settings would leave without a place", () =>
+    withEngine(({ engine, book }) => {
+      const early = book("cut", at("10:00"), hanako, "aoki");
+      const late = book("cut", at("18:00"), taro, "baba");
+      const ids = (changes: object) =>
+        unwrap(engine.strandedBy({ ...engine.getConfig()!, ...changes })).map((b) => b.bookingId);
+      const { staff, hours, menus } = engine.getConfig()!;
+      expect(ids({})).toEqual([]);
+      expect(ids({ closedDates: [TUESDAY] })).toEqual([early.bookingId, late.bookingId]);
+      expect(ids({ hours: hours.map((h) => ({ ...h, close: "18:00" })) })).toEqual([late.bookingId]);
+      const aokiGone = { staff: staff.slice(1), menus: menus.slice(0, 2) };
+      expect(ids(aokiGone)).toEqual([early.bookingId]);
+      expect(engine.strandedBy({ ...engine.getConfig()!, name: "" })).toMatchObject({ error: "invalid_config" });
+
+      // What is already out of place is not news.
+      unwrap(engine.configure({ ...engine.getConfig()!, ...aokiGone }));
+      expect(ids({ maxDaysAhead: 30 })).toEqual([]);
+      expect(unwrap(engine.change({ bookingId: early.bookingId, startsAt: at("14:00"), staffId: null }, "shop"))).toMatchObject({ staffId: "baba" });
     }));
 });

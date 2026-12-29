@@ -1,5 +1,5 @@
 import type { ShopConfig } from "../booking/config";
-import type { ChangeRequest, NewBlock, Result } from "../booking/types";
+import type { ChangeRequest, NewBlock, OpeningsQuery, Result } from "../booking/types";
 import type { Shop } from "../shop";
 import { isSubscription, publicKey, push } from "../push";
 import { finishLogin, logOut, signedIn, startCalendar, startLogin } from "./auth";
@@ -82,6 +82,10 @@ async function route(
       return found(await shop.getConfig());
     case "PUT config":
       return outcome(await shop.configure(body as ShopConfig));
+    case "POST stranded":
+      return outcome(await shop.strandedBy(body as ShopConfig));
+    case "GET openings":
+      return outcome(await shop.openingsForShop(openingsQuery(query)));
     case "GET day":
       return found(await shop.getDay(query.get("date") ?? ""));
     case "GET calls":
@@ -115,6 +119,19 @@ async function route(
     default:
       return problem(404, "not_found");
   }
+}
+
+function openingsQuery(query: URLSearchParams): OpeningsQuery {
+  const text = (key: string) => query.get(key) || undefined;
+  return {
+    menuId: text("menu") ?? "",
+    staffId: text("staff"),
+    bookingId: text("booking"),
+    fromDate: text("from") ?? "",
+    toDate: text("to"),
+    near: text("near"),
+    limit: 3,
+  };
 }
 
 async function listShops(env: Env) {

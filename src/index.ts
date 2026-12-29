@@ -1,6 +1,7 @@
 import { handleAdmin } from "./admin/api";
 import { signedIn } from "./admin/auth";
 import type { ShopConfig } from "./booking/config";
+import { customerView } from "./booking/customer";
 
 import { CALLER_ACCOUNT, CALLER_IS_ADMIN } from "./shop";
 
@@ -21,7 +22,7 @@ export default {
     if (/^\/(api|auth)\//.test(url.pathname)) return handleAdmin(request, env);
     if (url.pathname.startsWith("/admin")) return page(await env.ASSETS.fetch(request));
     if (url.pathname === "/try") return publicShop(url, env);
-    const [, token, action] = /^\/c\/([\w-]{20,64})(?:\/(shop|socket))?$/.exec(url.pathname) ?? [];
+    const [, token, action] = /^\/c\/([\w-]{20,64})(?:\/(shop|socket|cancel))?$/.exec(url.pathname) ?? [];
     const row = token
       ? await env.DB.prepare("SELECT id, initial_config FROM shops WHERE call_token = ?")
           .bind(token)
@@ -33,8 +34,8 @@ export default {
       return page(await env.ASSETS.fetch(new URL("/call/", url)));
     }
 
-    // Other sites must not be able to place calls from their own pages.
-    if (action === "socket" && request.headers.get("Origin") !== url.origin) {
+    // Other sites must not be able to place calls or cancel bookings from their own pages.
+    if (action !== "shop" && request.headers.get("Origin") !== url.origin) {
       return new Response("Forbidden", { status: 403 });
     }
     const shop = env.SHOP.getByName(row.id);
@@ -48,13 +49,20 @@ export default {
       headers.set(CALLER_IS_ADMIN, caller.admin ? "yes" : "no");
       return shop.fetch(new Request(request, { headers }));
     }
+    if (action === "cancel") {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      if (!caller) return new Response("Sign in first", { status: 401 });
+      const result = await shop.cancelForAccount(caller.email, (await request.text()).slice(0, 64));
+      return new Response(null, { status: result.ok ? 204 : 409 });
+    }
     const account = caller && {
       email: caller.email,
       /** null: not limited. */
       callsLeft: caller.admin ? null : await shop.callsLeft(caller.email),
+      bookings: (await shop.bookingsOfAccount(caller.email)).map(customerView),
     };
     return Response.json(
-      { name: config.name, phone: config.phone, account },
+      { name: config.name, phone: config.phone, trial: row.id === env.PUBLIC_SHOP, account },
       { headers: { "Cache-Control": "no-store" } },
     );
   },

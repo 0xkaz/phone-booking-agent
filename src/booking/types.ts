@@ -15,6 +15,11 @@ export type ErrorCode =
   | "unknown_staff"
   | "too_soon"
   | "too_far_ahead"
+  | "closed_day"
+  /** Starts before opening, or would not end before closing. */
+  | "outside_hours"
+  /** The shop is open, but nobody who could do it works then. */
+  | "staff_off"
   | "slot_unavailable"
   | "hold_expired"
   /** Deliberately says nothing about which detail was wrong. */
@@ -23,6 +28,9 @@ export type ErrorCode =
   | "booking_not_found"
   | "booking_cancelled"
   | "booking_started";
+
+/** The shop itself is not bound by the notice that callers must give, and can correct a visit until it ends. */
+export type Requester = "caller" | "shop";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: ErrorCode; detail?: string };
 
@@ -37,6 +45,8 @@ export interface OpeningsQuery {
   limit?: number;
   /** The call that is asking. Its own hold does not count as taken. */
   callId?: string;
+  /** The booking to be moved. It does not count as taken either. */
+  bookingId?: string;
 }
 
 export interface Opening {
@@ -78,8 +88,8 @@ export interface LookupRequest {
 }
 
 /**
- * Booking ids are unguessable and are handed out only by confirm and lookup,
- * so holding one is the proof that the caller was matched to the booking.
+ * Booking ids are unguessable. A caller gets one only from confirm, from lookup
+ * or as the account that made the booking, so holding one is the proof of a match.
  */
 export interface ChangeRequest {
   bookingId: string;

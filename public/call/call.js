@@ -11,10 +11,12 @@ const ENDINGS = {
   call_limit: "本日の受付は終了しました",
   account_limit: "このアカウントでかけられる、今日の回数を使い切りました",
   failed: "ただいま電話に出られません",
-  microphone: "マイクを使えません。ブラウザの設定でマイクを許可してください",
+  microphone:
+    "マイクを使えません。アドレス欄の横のボタンから、このサイトのマイクを「許可」にして、もう一度かけてください",
+  no_microphone: "マイクが見つかりません。マイクをつないで、もう一度かけてください",
 };
 /** Endings that leave the caller without help, so the shop's number is shown. */
-const UNSERVED = ["time_limit", "call_limit", "account_limit", "failed", "microphone"];
+const UNSERVED = ["time_limit", "call_limit", "account_limit", "failed", "microphone", "no_microphone"];
 
 const LOGIN_PROBLEMS = {
   not_ready: "ただいまログインできません",
@@ -25,6 +27,69 @@ const LOGIN_PROBLEMS = {
 let current = null;
 /** The Google account in use, or null before login. */
 let account = null;
+/** Whether the shop is only for trying the service, so that nobody answers at its number. */
+let trial = false;
+
+const RESULTS = { booked: "予約を入れました", changed: "予約を変えました", cancelled: "予約を取り消しました" };
+
+/** "2027-01-12T10:00" to "1月12日（火）10:00" */
+function moment(local) {
+  const [date, time] = local.split("T");
+  const day = new Date(`${date}T00:00:00Z`);
+  return `${day.getUTCMonth() + 1}月${day.getUTCDate()}日（${"日月火水木金土"[day.getUTCDay()]}）${time}`;
+}
+
+const describe = (b) => `${moment(b.startsAt)}〜${b.endsAt.slice(11)}`;
+
+/** A list item with a strong first line and a quieter second one. */
+function item(title, detail) {
+  const li = document.createElement("li");
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  const span = document.createElement("span");
+  span.textContent = detail;
+  li.append(strong, span);
+  return li;
+}
+
+function showResult(changes) {
+  const items = changes.map((change) =>
+    change.kind === "message"
+      ? item("店への伝言を残しました", change.summary)
+      : item(
+          RESULTS[change.kind],
+          `${describe(change.booking)} ${change.booking.menuName}、担当 ${change.booking.staffName}、${change.booking.name} 様`,
+        ),
+  );
+  if (items.length === 0) items.push(item("予約も伝言も、入っていません", "確定する前に通話が終わったときも、予約は入りません。"));
+  element("result").querySelector("ul").replaceChildren(...items);
+  element("result").hidden = false;
+}
+
+function showBookings(bookings) {
+  const items = bookings.map((booking) => {
+    const li = item(describe(booking), `${booking.menuName}、担当 ${booking.staffName}、${booking.name} 様`);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "取り消す";
+    button.setAttribute("aria-label", `${describe(booking)} の予約を取り消す`);
+    button.addEventListener("click", () => cancelBooking(booking, button));
+    li.append(button);
+    return li;
+  });
+  element("bookings").querySelector("ul").replaceChildren(...items);
+}
+
+async function cancelBooking(booking, button) {
+  if (!confirm(`${describe(booking)} ${booking.menuName}の予約を取り消しますか。元には戻せません。`)) return;
+  button.disabled = true;
+  const response = await fetch(`${base}/cancel`, { method: "POST", body: booking.bookingId }).catch(() => null);
+  element("result").hidden = true;
+  const failed = response?.status === 409 ? "この予約は、もう取り消せません" : "取り消せませんでした。もう一度お試しください";
+  element("status").textContent = response?.ok ? "予約を取り消しました" : failed;
+  button.disabled = false;
+  await loadShop().catch(() => {});
+}
 
 function show(state, status) {
   document.body.dataset.state = state;
@@ -35,6 +100,10 @@ function show(state, status) {
   hangUpButton.hidden = !busy;
   muteButton.hidden = state !== "talking";
   element("intro").hidden = busy;
+  // Following a link would end the call.
+  element("links").hidden = busy;
+  element("trial").hidden = !trial;
+  element("bookings").hidden = busy || !account?.bookings.length;
   element("timer").hidden = state !== "talking";
   element("status").textContent = status;
 }
@@ -42,10 +111,11 @@ function show(state, status) {
 async function call() {
   show("ringing", "呼び出しています");
   element("fallback").hidden = true;
+  element("result").hidden = true;
   // Created inside the tap, because phones refuse to play sound otherwise.
   const playback = new AudioContext({ sampleRate: 24000 });
   const capture = new AudioContext();
-  const mine = { cleanups: [() => playback.close(), () => capture.close()] };
+  const mine = { changes: [], cleanups: [() => playback.close(), () => capture.close()] };
   current = mine;
   mine.stopRinging = ringback(playback);
 
@@ -54,8 +124,8 @@ async function call() {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
-  } catch {
-    if (current === mine) end("microphone");
+  } catch (error) {
+    if (current === mine) end(error.name === "NotFoundError" ? "no_microphone" : "microphone");
     return;
   }
   mine.track = stream.getAudioTracks()[0];
@@ -94,6 +164,7 @@ async function call() {
     const message = JSON.parse(data);
     if (message.type === "finish") speaker.finish(message.output);
     if (message.type === "clear") speaker.clear(message.output);
+    if (message.type === "result") mine.changes = message.changes;
     if (message.type === "ended") end(message.reason);
   };
   socket.onclose = () => current === mine && end("failed");
@@ -114,7 +185,7 @@ function answered(mine) {
 }
 
 function end(reason) {
-  const { cleanups, socket } = current;
+  const { answered, changes, cleanups, socket } = current;
   current = null;
   cleanups.forEach((cleanup) => cleanup());
   if (socket?.readyState === WebSocket.OPEN) {
@@ -124,8 +195,9 @@ function end(reason) {
   muteButton.setAttribute("aria-pressed", "false");
   show("idle", ENDINGS[reason] ?? ENDINGS.failed);
   callButton.textContent = "もう一度かける";
-  element("fallback").hidden = !UNSERVED.includes(reason);
-  callButton.focus();
+  element("fallback").hidden = trial || !UNSERVED.includes(reason);
+  if (answered) showResult(changes);
+  callButton.focus({ preventScroll: true });
   loadShop().catch(() => {});
 }
 
@@ -135,12 +207,14 @@ async function loadShop() {
   const shop = await response.json();
   if (current) return;
   account = shop.account;
+  trial = shop.trial;
   document.title = `${shop.name}に電話で予約`;
   element("shop").textContent = shop.name;
   element("phone").textContent = shop.phone;
   element("phone").href = `tel:${shop.phone}`;
   if (account) {
-    const { email, callsLeft } = account;
+    const { email, callsLeft, bookings } = account;
+    showBookings(bookings);
     const left = callsLeft === null ? "" : `・今日はあと ${callsLeft} 回`;
     const logOutButton = document.createElement("button");
     logOutButton.type = "button";

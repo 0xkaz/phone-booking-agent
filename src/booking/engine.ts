@@ -25,6 +25,7 @@ import type {
   NewBlock,
   Opening,
   OpeningsQuery,
+  Requester,
   Result,
   UnsyncedBooking,
 } from "./types";
@@ -116,7 +117,7 @@ export class BookingEngine {
     return withDefaults(JSON.parse(row.json) as ShopConfig);
   }
 
-  findOpenings(query: OpeningsQuery): Result<Opening[]> {
+  findOpenings(query: OpeningsQuery, by: Requester = "caller"): Result<Opening[]> {
     return this.run((config) => {
       const toDate = query.toDate ?? query.fromDate;
       const near = query.near === undefined ? null : parseTime(query.near);
@@ -129,13 +130,13 @@ export class BookingEngine {
 
       const limit = query.limit ?? DEFAULT_OPENINGS;
       const kinds = slotKinds(menu.phases);
-      const ownHold = query.callId === undefined ? undefined : this.heldBy(query.callId)?.id;
+      const own = query.bookingId ?? (query.callId === undefined ? undefined : this.heldBy(query.callId)?.id);
       const openings: Opening[] = [];
       for (let day = 0; day < MAX_SEARCH_DAYS && openings.length < limit; day++) {
         const date = addDays(query.fromDate, day);
         if (date > toDate) break;
         openings.push(
-          ...this.openingsOn(config, date, kinds, staff, near, ownHold).slice(0, limit - openings.length),
+          ...this.openingsOn(config, date, kinds, staff, near, by, own).slice(0, limit - openings.length),
         );
       }
       return ok(openings);
@@ -143,7 +144,7 @@ export class BookingEngine {
   }
 
   /** Reserves a slot while the agent reads the details back. A call has at most one hold. */
-  hold(request: HoldRequest): Result<Hold> {
+  hold(request: HoldRequest, by: Requester = "caller"): Result<Hold> {
     return this.run((config) => {
       const start = parseLocal(request.startsAt, config.timeZone);
       if (!start || !request.callId) return fail("invalid_input");
@@ -151,13 +152,13 @@ export class BookingEngine {
       if (!menu) return fail("unknown_menu");
       const candidates = this.candidates(config, menu, request.staffId);
       if (!candidates) return fail("unknown_staff");
-      const badTime = this.timeProblem(config, start);
+      const badTime = this.timeProblem(config, start, by);
       if (badTime) return fail(badTime);
 
       const previous = this.heldBy(request.callId);
       const staff = this.pickStaff(config, start, menu.phases, candidates, previous?.id, previous?.staff_id);
       // A failed attempt leaves the call's earlier hold in place.
-      if (!staff) return fail("slot_unavailable");
+      if (!staff) return fail(whyNot(config, candidates, start, slotKinds(menu.phases).length));
 
       const id = previous?.id ?? crypto.randomUUID();
       const now = this.now();
@@ -285,9 +286,9 @@ export class BookingEngine {
   }
 
   /** Moves a booking in one step: if the new slot is taken, the old one is kept. */
-  change(request: ChangeRequest): Result<Booking> {
+  change(request: ChangeRequest, by: Requester = "caller"): Result<Booking> {
     return this.run((config) => {
-      const row = this.editable(request.bookingId);
+      const row = this.editable(request.bookingId, by);
       if ("error" in row) return row;
       const start = parseLocal(request.startsAt ?? toLocal(row.starts_at, config.timeZone), config.timeZone);
       if (!start) return fail("invalid_input");
@@ -308,7 +309,8 @@ export class BookingEngine {
       const kept = row.staff_requested ? row.staff_id : undefined;
       const requested = request.staffId === undefined ? kept : (request.staffId ?? undefined);
       const staffRequested = requested === undefined ? 0 : 1;
-      const sameStaff = requested === undefined || requested === row.staff_id;
+      const stillHere = config.staff.some((s) => s.id === row.staff_id);
+      const sameStaff = stillHere && (requested === undefined || requested === row.staff_id);
       if (start.epoch === row.starts_at && !newMenu && sameStaff) {
         this.sql.exec("UPDATE bookings SET staff_requested = ? WHERE id = ?", staffRequested, row.id);
         return ok(toBooking(this.byId(row.id)!, config));
@@ -316,10 +318,11 @@ export class BookingEngine {
 
       const candidates = this.candidates(config, target, requested);
       if (!candidates) return fail("unknown_staff");
-      const badTime = this.timeProblem(config, start);
+      // The shop may hand over a visit that has begun without moving it.
+      const badTime = by === "shop" && start.epoch === row.starts_at ? null : this.timeProblem(config, start, by);
       if (badTime) return fail(badTime);
       const staff = this.pickStaff(config, start, target.phases, candidates, row.id, row.staff_id);
-      if (!staff) return fail("slot_unavailable");
+      if (!staff) return fail(whyNot(config, candidates, start, slotKinds(target.phases).length));
 
       this.release(row.id);
       this.claim(row.id, staff.id, start.epoch, target.phases);
@@ -342,11 +345,11 @@ export class BookingEngine {
   }
 
   /** Repeating a cancellation succeeds and changes nothing. */
-  cancel(bookingId: string): Result<Booking> {
+  cancel(bookingId: string, by: Requester = "caller"): Result<Booking> {
     return this.run((config) => {
       const row = this.byId(bookingId);
       if (row?.status === "cancelled") return ok(toBooking(row, config));
-      const editable = this.editable(bookingId);
+      const editable = this.editable(bookingId, by);
       if ("error" in editable) return editable;
       this.release(bookingId);
       this.sql.exec(
@@ -383,6 +386,44 @@ export class BookingEngine {
       .exec<BookingRow>("SELECT * FROM bookings WHERE call_id = ? AND status <> 'held' ORDER BY starts_at", callId)
       .toArray()
       .map((row) => toBooking(row, config));
+  }
+
+  /** Upcoming bookings made in calls that were placed with a Google account. */
+  upcomingOfAccount(account: string): Booking[] {
+    const config = this.getConfig();
+    if (!config) return [];
+    return this.sql
+      .exec<BookingRow>(
+        `SELECT bookings.* FROM bookings JOIN calls ON calls.id = bookings.call_id
+         WHERE calls.account = ? AND bookings.status = 'confirmed' AND bookings.starts_at > ?
+         ORDER BY bookings.starts_at`,
+        account,
+        this.now(),
+      )
+      .toArray()
+      .map((row) => toBooking(row, config));
+  }
+
+  /** Upcoming bookings that new settings would leave on a closed day, outside working hours or without their staff member. */
+  strandedBy(next: ShopConfig): Result<Booking[]> {
+    let problem: string | null;
+    try {
+      problem = configProblem(next);
+    } catch {
+      problem = "a setting is missing or of the wrong type";
+    }
+    if (problem) return fail("invalid_config", problem);
+    return this.run((config) => {
+      const stands = (settings: ShopConfig, row: BookingRow) => {
+        const start = parseLocal(toLocal(row.starts_at, config.timeZone), config.timeZone)!;
+        const staff = settings.staff.filter((s) => s.id === row.staff_id);
+        return whyNot(settings, staff, start, (row.ends_at - row.starts_at) / SLOT_MS) === "slot_unavailable";
+      };
+      const rows = this.sql
+        .exec<BookingRow>("SELECT * FROM bookings WHERE status = 'confirmed' AND ends_at > ? ORDER BY starts_at", this.now())
+        .toArray();
+      return ok(rows.filter((row) => stands(config, row) && !stands(next, row)).map((row) => toBooking(row, config)));
+    });
   }
 
   /** Blocks that touch a day. */
@@ -507,11 +548,11 @@ export class BookingEngine {
       .toArray()[0];
   }
 
-  private editable(id: string): BookingRow | { ok: false; error: ErrorCode } {
+  private editable(id: string, by: Requester): BookingRow | { ok: false; error: ErrorCode } {
     const row = this.byId(id);
     if (!row || row.status === "held") return fail("booking_not_found");
     if (row.status === "cancelled") return fail("booking_cancelled");
-    if (row.starts_at <= this.now()) return fail("booking_started");
+    if ((by === "shop" ? row.ends_at : row.starts_at) <= this.now()) return fail("booking_started");
     return row;
   }
 
@@ -544,13 +585,15 @@ export class BookingEngine {
     return requested.length > 0 ? requested : null;
   }
 
-  private timeProblem(config: ShopConfig, start: LocalMoment): ErrorCode | null {
-    if (start.epoch < this.earliest(config)) return "too_soon";
+  private timeProblem(config: ShopConfig, start: LocalMoment, by: Requester): ErrorCode | null {
+    if (start.epoch < this.earliest(config, by)) return "too_soon";
     if (start.date > this.lastDate(config)) return "too_far_ahead";
     return null;
   }
 
-  private earliest(config: ShopConfig): number {
+  /** The shop can still enter someone who has just walked in, in the slot that is running. */
+  private earliest(config: ShopConfig, by: Requester): number {
+    if (by === "shop") return this.now() - SLOT_MS + 1;
     return this.now() + config.minLeadMinutes * 60_000;
   }
 
@@ -564,6 +607,7 @@ export class BookingEngine {
     kinds: SlotKind[],
     staff: Staff[],
     near: number | null,
+    by: Requester,
     ignoreBookingId?: string,
   ): Opening[] {
     if (date > this.lastDate(config) || config.closedDates.includes(date)) return [];
@@ -574,7 +618,7 @@ export class BookingEngine {
     for (let slot = 0; slot + kinds.length <= 48; slot++) {
       const minute = slot * SLOT_MINUTES;
       const epoch = dayStart + slot * SLOT_MS;
-      if (epoch < this.earliest(config)) continue;
+      if (epoch < this.earliest(config, by)) continue;
       const start = { date, minute, epoch };
       const free = staff.filter((s) => this.fits(config, s, start, kinds, occupancy));
       if (free.length === 0) continue;
@@ -669,6 +713,17 @@ function isOpen(hours: OpenPeriod[], day: number, minute: number): boolean {
   return hours.some(
     (p) => p.weekday === day && parseTime(p.open)! <= minute && minute + SLOT_MINUTES <= parseTime(p.close)!,
   );
+}
+
+/** Why nobody can take a start: closed, outside working hours or, failing those, taken. */
+function whyNot(config: ShopConfig, candidates: Staff[], start: LocalMoment, slots: number): ErrorCode {
+  const day = weekday(start.date);
+  const within = (hours: OpenPeriod[]) =>
+    Array.from({ length: slots }, (_, i) => start.minute + i * SLOT_MINUTES).every((minute) => isOpen(hours, day, minute));
+  if (config.closedDates.includes(start.date) || !config.hours.some((p) => p.weekday === day)) return "closed_day";
+  if (!within(config.hours)) return "outside_hours";
+  if (!candidates.some((s) => !s.hours || within(s.hours))) return "staff_off";
+  return "slot_unavailable";
 }
 
 function toBooking(row: BookingRow, config: ShopConfig): Booking {

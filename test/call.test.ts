@@ -7,7 +7,7 @@ import type { CallLine, HangUpReason } from "../src/call/line";
 import { CallLog } from "../src/call/log";
 import { CallSession } from "../src/call/session";
 import { noticeOf } from "../src/call/notice";
-import { BookingTools } from "../src/call/tools";
+import { BookingTools, type CallChange } from "../src/call/tools";
 import { Clock, TUESDAY, sampleShop, unwrap } from "./sample";
 
 class FakeLine implements CallLine {
@@ -16,6 +16,7 @@ class FakeLine implements CallLine {
   readonly input = { encoding: "mulaw", sampleRate: 8000 } as const;
   readonly output = { encoding: "mulaw", sampleRate: 8000 } as const;
   events: string[] = [];
+  reported: CallChange[] = [];
   endedWith: HangUpReason | null = null;
   constructor(readonly callerNumber: string | null) {}
   play(output: number, audio: Uint8Array) {
@@ -26,6 +27,9 @@ class FakeLine implements CallLine {
   }
   clear(output: number) {
     this.events.push(`clear ${output}`);
+  }
+  report(changes: CallChange[]) {
+    this.reported = changes;
   }
   hangUp(reason: HangUpReason) {
     this.endedWith = reason;
@@ -131,6 +135,16 @@ it("books, moves and cancels through the tools", () =>
     expect(unwrap(engine.listBookings(TUESDAY, TUESDAY))).toEqual([]);
   }));
 
+it("reports to the line what has come of the call", () =>
+  withCall(async ({ use, line }) => {
+    await use("hold_slot", { menu_id: "cut", starts_at: at("15:00") });
+    expect(line.reported).toEqual([]);
+    await use("confirm_booking", who);
+    expect(line.reported).toMatchObject([{ kind: "booked", booking: { startsAt: at("15:00") } }]);
+    await use("cancel_booking", { starts_at: at("15:00") });
+    expect(line.reported).toEqual([]);
+  }));
+
 it("does not touch a booking the caller has not been matched to", () =>
   withCall(async ({ use, engine }) => {
     const hold = unwrap(engine.hold({ callId: "earlier", menuId: "cut", startsAt: at("10:00") }));
@@ -224,7 +238,7 @@ it("knows the shop's answers, and leaves a message for the rest", () =>
 
 it("tells the shop what came of a call, once per booking", () =>
   withCall(async ({ use, tools }) => {
-    const notice = () => noticeOf(sampleShop, "call", tools.changes);
+    const notice = () => noticeOf(sampleShop, tools.changes, "#calls/call");
     await use("find_openings", { menu_id: "cut", from_date: TUESDAY });
     expect(notice()).toBeNull();
 

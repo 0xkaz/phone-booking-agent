@@ -158,6 +158,17 @@ it("adds, moves and cancels a booking, and closes time", async () => {
   expect((await api("PATCH", path, { startsAt: at("15:00") })).body.error).toBe("slot_unavailable");
   expect(await day()).toMatchObject({ bookings: [{ startsAt: at("10:00") }], blocks: [{ staffId: null }] });
 
+  // The booking's own time counts as free when it is to be moved.
+  const near = (booking: string) =>
+    api("GET", `/shops/salon/openings?menu=color&staff=aoki&booking=${booking}&from=${tuesday}&to=${tuesday}&near=10:00`);
+  expect((await near(booked.body.bookingId)).body[0].startsAt).toBe(at("10:00"));
+  expect((await near("")).body[0].startsAt).not.toBe(at("10:00"));
+
+  const { body: config } = await api("GET", "/shops/salon/config");
+  const stranded = await api("POST", "/shops/salon/stranded", { ...config, closedDates: [tuesday] });
+  expect(stranded.body).toMatchObject([{ bookingId: booked.body.bookingId }]);
+  expect((await api("GET", "/shops/salon/config")).body).toEqual(config);
+
   const { blockId } = (await day()).blocks[0];
   expect((await api("DELETE", `/shops/salon/blocks/${blockId}`)).status).toBe(200);
   expect((await api("PATCH", path, { startsAt: at("15:00"), staffId: null })).body.startsAt).toBe(at("15:00"));

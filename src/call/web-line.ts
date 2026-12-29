@@ -1,4 +1,6 @@
+import { customerView } from "../booking/customer";
 import type { AudioFormat, CallLine, HangUpReason, LineEvents } from "./line";
+import type { CallChange } from "./tools";
 
 /**
  * A call from the browser page.
@@ -6,7 +8,8 @@ import type { AudioFormat, CallLine, HangUpReason, LineEvents } from "./line";
  * Page to server: microphone audio as binary, and JSON
  *   {type:"played", output, seconds, done} and {type:"hangup"}.
  * Server to page: speech as binary with the output number in the first four
- *   bytes (little endian), and JSON {type:"finish"|"clear", output} and
+ *   bytes (little endian), and JSON {type:"finish"|"clear", output},
+ *   {type:"result", changes} with all that has come of the call so far, and
  *   {type:"ended", reason}.
  */
 export class WebLine implements CallLine {
@@ -59,6 +62,11 @@ export class WebLine implements CallLine {
 
   clear(output: number): void {
     this.send(JSON.stringify({ type: "clear", output }));
+  }
+
+  report(changes: CallChange[]): void {
+    const shown = changes.map((c) => (c.kind === "message" ? c : { kind: c.kind, booking: customerView(c.booking) }));
+    this.send(JSON.stringify({ type: "result", changes: shown }));
   }
 
   hangUp(reason: HangUpReason): void {

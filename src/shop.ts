@@ -66,10 +66,32 @@ export class Shop extends DurableObject<Env> {
   }
   async change(request: ChangeRequest) {
     await this.calendar.lastLook();
-    return this.synced(this.engine.change(request));
+    return this.synced(this.engine.change(request, "shop"));
   }
   cancel(bookingId: string) {
-    return this.synced(this.engine.cancel(bookingId));
+    return this.synced(this.engine.cancel(bookingId, "shop"));
+  }
+  /** Openings for the shop's own use. */
+  openingsForShop(query: OpeningsQuery) {
+    return this.engine.findOpenings(query, "shop");
+  }
+  strandedBy(config: ShopConfig) {
+    return this.engine.strandedBy(config);
+  }
+  bookingsOfAccount(account: string): Booking[] {
+    return this.engine.upcomingOfAccount(account);
+  }
+  /** Cancels a booking for the account that made it, and tells the shop. */
+  cancelForAccount(account: string, bookingId: string): Result<Booking> {
+    const own = this.engine.upcomingOfAccount(account).some((b) => b.bookingId === bookingId);
+    if (!own) return { ok: false, error: "booking_not_found" };
+    const cancelled = this.synced(this.engine.cancel(bookingId));
+    const config = this.engine.getConfig();
+    if (cancelled.ok && config) {
+      const notice = noticeOf(config, [{ kind: "cancelled", booking: cancelled.value }], "#schedule");
+      if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
+    }
+    return cancelled;
   }
   listBookings(fromDate: string, toDate: string) {
     return this.engine.listBookings(fromDate, toDate);
@@ -86,7 +108,7 @@ export class Shop extends DurableObject<Env> {
   ): Promise<Result<Booking>> {
     await this.calendar.lastLook();
     const callId = `staff-${crypto.randomUUID()}`;
-    const hold = this.engine.hold({ ...request, callId });
+    const hold = this.engine.hold({ ...request, callId }, "shop");
     if (!hold.ok) return hold;
     const booking = this.engine.confirm({ ...request, holdId: hold.value.holdId });
     this.engine.releaseHold(callId);
@@ -214,7 +236,7 @@ export class Shop extends DurableObject<Env> {
       onEnd: () => {
         this.engine.releaseHold(callId);
         if (tools.changes.length > 0) this.ctx.waitUntil(this.calendar.sync());
-        const notice = noticeOf(config, callId, tools.changes);
+        const notice = noticeOf(config, tools.changes, `#calls/${callId}`);
         if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
       },
     });

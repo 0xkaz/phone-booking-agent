@@ -14,6 +14,10 @@ const REFUSALS: Partial<Record<ErrorCode, string>> = {
   unknown_staff: "That staff member does not do this menu. Offer someone else.",
   too_soon: "That time has passed or is too close to now. Offer a later time.",
   too_far_ahead: "Bookings are not open for that date yet. Offer an earlier date.",
+  closed_day: "The shop is closed that day. Look for openings on other days.",
+  outside_hours:
+    "That is outside opening hours, or the menu would not end before closing. Look for openings again and offer other times.",
+  staff_off: "Nobody who can do it works at that time. Look for openings again and offer other times.",
   slot_unavailable: "That time is not free. Look for openings again and offer other times.",
   hold_expired: "No time is being held any more. Hold the time again before confirming.",
   booking_not_matched:

@@ -389,6 +389,15 @@ main > .notify {
 .panel > p {
   margin-bottom: 1rem;
 }
+.panel-box {
+  scroll-margin-top: 1rem;
+}
+.panel-box:focus {
+  outline: none;
+}
+.openings {
+  margin: 0.5rem 0 1rem;
+}
 .scroll {
   overflow-x: auto;
 }
@@ -535,6 +544,20 @@ th {
   margin-top: 1.5rem;
   min-height: 4rem;
 }
+.save:has(.stranded) {
+  flex-wrap: wrap;
+  padding: 1rem 0;
+}
+.stranded {
+  width: 100%;
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+.stranded ul {
+  margin-top: 0.5rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
 .save[data-active] {
   position: sticky;
   bottom: 0;
@@ -581,6 +604,10 @@ th {
   }
   .account span {
     display: none;
+  }
+  /* Clears the header, which stays at the top. */
+  .panel-box {
+    scroll-margin-top: 6.5rem;
   }
   .frame > main {
     padding: 1.25rem 1rem 5rem;

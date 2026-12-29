@@ -1,3 +1,5 @@
+import type { CallChange } from "./tools";
+
 export interface AudioFormat {
   encoding: "pcm_s16le" | "mulaw";
   sampleRate: 8000 | 16000 | 24000;
@@ -28,6 +30,8 @@ export interface CallLine {
   finish(output: number): void;
   /** The caller interrupted: drop what has not been heard yet. */
   clear(output: number): void;
+  /** Everything that has come of the call so far, for lines that can show it. */
+  report(changes: CallChange[]): void;
   hangUp(reason: HangUpReason): void;
 }
 

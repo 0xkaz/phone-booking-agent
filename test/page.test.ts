@@ -1,9 +1,10 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, expect, it } from "vitest";
+import { addDays, toLocal, weekday } from "../src/booking/time";
 import { CallLog } from "../src/call/log";
 import { addShop, prepare, signIn } from "./database";
-import { sampleShop } from "./sample";
+import { hanako, sampleShop } from "./sample";
 
 const TOKEN = "sample-token-0123456789";
 const get = (path: string, headers?: HeadersInit, redirect?: RequestInit["redirect"]) =>
@@ -46,6 +47,7 @@ it("tells the page the shop's name and number, and nothing else", async () => {
   expect(await (await get(`/c/${TOKEN}/shop`)).json()).toEqual({
     name: "Sample Salon",
     phone: "03-0000-0000",
+    trial: false,
     account: null,
   });
 });
@@ -103,6 +105,38 @@ it("allows an account three served calls a day, and an admin any number", async 
   await serve("admin@example.com", 3);
   expect(await callsLeft(admin)).toBeNull();
   expect(await endReason(await dial(TOKEN, admin))).toBe("failed");
+});
+
+it("shows an account its own bookings, and lets nobody else cancel them", async () => {
+  const shop = env.SHOP.getByName("page-shop");
+  const today = toLocal(Date.now(), "Asia/Tokyo").slice(0, 10);
+  const tuesday = addDays(today, 7 + ((9 - weekday(today)) % 7));
+  await runInDurableObject(shop, (_shop, state) => new CallLog(state.storage).start("own", "web", null, "caller@example.com"));
+  const hold = await shop.hold({ callId: "own", menuId: "cut", startsAt: `${tuesday}T11:00` });
+  if (!hold.ok) throw new Error(hold.error);
+  await shop.confirm({ holdId: hold.value.holdId, ...hanako });
+
+  const bookings = async (cookie: string) =>
+    ((await (await get(`/c/${TOKEN}/shop`, { Cookie: cookie })).json()) as { account: { bookings: { bookingId: string }[] } })
+      .account.bookings;
+  const other = await signIn("other@example.com");
+  const [booking] = await bookings(caller);
+  expect(booking).toMatchObject({ startsAt: `${tuesday}T11:00`, menuName: "Cut" });
+  expect(booking).not.toHaveProperty("phone");
+  expect(await bookings(other)).toEqual([]);
+
+  const cancel = async (Cookie: string, Origin = "https://shop.example") =>
+    (
+      await exports.default.fetch(
+        new Request(`https://shop.example/c/${TOKEN}/cancel`, { method: "POST", headers: { Cookie, Origin }, body: booking!.bookingId }),
+      )
+    ).status;
+  expect(await cancel("")).toBe(401);
+  expect(await cancel(caller, "https://elsewhere.example")).toBe(403);
+  expect(await cancel(other)).toBe(409);
+  expect(await bookings(caller)).toHaveLength(1);
+  expect(await cancel(caller)).toBe(204);
+  expect(await bookings(caller)).toEqual([]);
 });
 
 it("leads /try to the call page of the public shop", async () => {

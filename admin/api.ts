@@ -1,9 +1,9 @@
 import type { ShopConfig } from "../src/booking/config";
 import type { CalendarStatus } from "../src/calendar/status";
-import type { Block, Booking, NewBlock } from "../src/booking/types";
+import type { Block, Booking, NewBlock, Opening } from "../src/booking/types";
 import type { CallEntry, CallRecord, Message } from "../src/call/records";
 
-export type { Block, Booking, CallEntry, CallRecord, Message, NewBlock, ShopConfig };
+export type { Block, Booking, CallEntry, CallRecord, Message, NewBlock, Opening, ShopConfig };
 
 export interface Me {
   email: string;
@@ -46,10 +46,13 @@ const MESSAGES: Record<string, string> = {
   invalid_name: "名前は、ひらがなかカタカナの読みで入れてください。",
   invalid_phone: "電話番号の桁数が合いません。",
   unknown_staff: "その担当者は、このメニューを受け持っていません。",
-  too_soon: "過ぎた時刻か、受付の締め切りを過ぎた時刻です。",
+  too_soon: "もう過ぎた時刻です。",
+  closed_day: "その日は休みです。",
+  outside_hours: "営業時間に収まりません。施術の終わりまで営業時間に入る時刻を選んでください。",
+  staff_off: "その時間は、担当できる人の勤務時間の外です。",
   too_far_ahead: "まだ予約を受け付けていない日です。",
-  slot_unavailable: "その時間は空いていません。",
-  booking_started: "始まった予約は変えられません。",
+  slot_unavailable: "その時間は、ほかの予約か、閉じた時間と重なります。",
+  booking_started: "終わった予約は変えられません。",
   booking_cancelled: "この予約は、もう取り消されています。",
   push_failed: "通知を送れませんでした。もう一度お試しください。",
   network: "通信できませんでした。接続を確かめてください。",

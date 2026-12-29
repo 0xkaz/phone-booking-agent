@@ -1,10 +1,10 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { ScreenProps } from "../App";
-import { api, type Booking, type Day, type ShopConfig } from "../api";
+import { ApiError, api, type Booking, type Day, type Opening, type ShopConfig } from "../api";
 import { SLOT, addDays, clock, dayLabel, minutesOf, phoneLabel, shopTime, timeOf, weekdayOf } from "../format";
 import { Field, Loading, Problem, TimeSelect, useAction, useData } from "../ui";
 
-type Panel = { kind: "booking"; id: string } | { kind: "add" } | { kind: "block" } | null;
+type Panel = { kind: "booking"; booking: Booking } | { kind: "add" } | { kind: "block" } | null;
 
 /** The part of the day to draw: opening hours, widened if something lies outside them. */
 function range(config: ShopConfig, date: string, day: Day | undefined): [number, number] {
@@ -31,12 +31,31 @@ export function Schedule({ base, config }: ScreenProps) {
       (h) => h.weekday === weekdayOf(date) && minutesOf(h.open) <= minute && minute < minutesOf(h.close),
     );
 
+  // The panel opens above the table, which can be out of sight. Closing it leads back to where the person was.
+  const panelBox = useRef<HTMLDivElement>(null);
+  const wasAt = useRef(0);
+  const open = (next: NonNullable<Panel>) => {
+    if (!panel) wasAt.current = scrollY;
+    setPanel(next);
+  };
+  const close = () => {
+    setPanel(null);
+    requestAnimationFrame(() => scrollTo({ top: wasAt.current }));
+  };
+  const opened = panel?.kind === "booking" ? panel.booking.bookingId : panel?.kind;
+  useEffect(() => {
+    if (!opened) return;
+    panelBox.current?.focus({ preventScroll: true });
+    panelBox.current?.scrollIntoView({ block: "nearest" });
+  }, [opened]);
+
   const go = (next: string) => {
     setDate(next);
-    setPanel(null);
+    // What is being entered stays, and moves to the new day. A booking on another day would be out of place.
+    if (panel?.kind === "booking") setPanel(null);
   };
   const done = () => {
-    setPanel(null);
+    close();
     reload();
   };
   const rows = (start: number, end: number): CSSProperties => ({
@@ -53,7 +72,7 @@ export function Schedule({ base, config }: ScreenProps) {
   for (const b of data?.bookings ?? []) {
     if (!staff.some((s) => s.id === b.staffId)) staff.push({ id: b.staffId, name: b.staffName });
   }
-  const selected = panel?.kind === "booking" ? data?.bookings.find((b) => b.bookingId === panel.id) : undefined;
+  const selected = panel?.kind === "booking" ? data?.bookings.find((b) => b.bookingId === panel.booking.bookingId) ?? panel.booking : undefined;
 
   return (
     <>
@@ -73,20 +92,26 @@ export function Schedule({ base, config }: ScreenProps) {
             →
           </button>
           <input type="date" aria-label="日付" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
-          <button type="button" className="primary" onClick={() => setPanel({ kind: "add" })}>
+          <button type="button" className="primary" onClick={() => open({ kind: "add" })}>
             予約を入れる
           </button>
-          <button type="button" onClick={() => setPanel({ kind: "block" })}>
+          <button type="button" onClick={() => open({ kind: "block" })}>
             時間を閉じる
           </button>
         </div>
       </div>
       <Problem text={problem} />
 
-      {panel?.kind === "add" && <AddBooking base={base} config={config} date={date} onDone={done} onClose={() => setPanel(null)} />}
-      {panel?.kind === "block" && <AddBlock base={base} config={config} date={date} onDone={done} onClose={() => setPanel(null)} />}
-      {selected && (
-        <EditBooking key={selected.bookingId} base={base} config={config} booking={selected} onDone={done} onClose={() => setPanel(null)} />
+      {panel && (
+        <div ref={panelBox} className="panel-box" tabIndex={-1}>
+          {panel.kind === "add" && (
+            <AddBooking base={base} config={config} date={date} onDate={setDate} onDone={done} onClose={close} />
+          )}
+          {panel.kind === "block" && <AddBlock base={base} config={config} date={date} onDone={done} onClose={close} />}
+          {selected && (
+            <EditBooking key={selected.bookingId} base={base} config={config} booking={selected} date={date} onDate={setDate} onDone={done} onClose={close} />
+          )}
+        </div>
       )}
 
       {!data ? (
@@ -154,9 +179,9 @@ export function Schedule({ base, config }: ScreenProps) {
                     key={`${b.bookingId}-${i}`}
                     type="button"
                     className={`visit-${phase.kind}`}
-                    aria-pressed={selected === b}
+                    aria-pressed={selected?.bookingId === b.bookingId}
                     style={{ ...rows(start, minute), gridColumn: column }}
-                    onClick={() => setPanel({ kind: "booking", id: b.bookingId })}
+                    onClick={() => open({ kind: "booking", booking: b })}
                   >
                     {i === 0 ? (
                       <>
@@ -183,6 +208,61 @@ interface PanelProps {
   onClose: () => void;
 }
 
+/** Forms that choose a day show that day in the table below them. */
+interface DatedPanelProps extends PanelProps {
+  date: string;
+  onDate: (date: string) => void;
+}
+
+const DAYS_TO_SEARCH = 14;
+/** Refusals that another time would avoid. */
+const WRONG_TIME = ["too_soon", "closed_day", "outside_hours", "staff_off", "slot_unavailable"];
+
+/** Openings near a time that was refused; null until one was. */
+function useOpenings(base: string) {
+  const [openings, setOpenings] = useState<Opening[] | null>(null);
+  /** Runs a request for a time and, when that time will not do, looks for others. */
+  const attempt = async (wanted: { menuId: string; staffId: string; date: string; time: string; bookingId?: string }, work: () => Promise<unknown>) => {
+    setOpenings(null);
+    try {
+      await work();
+    } catch (error) {
+      if (error instanceof ApiError && WRONG_TIME.includes(error.code)) {
+        const query = new URLSearchParams({
+          menu: wanted.menuId,
+          staff: wanted.staffId,
+          booking: wanted.bookingId ?? "",
+          from: wanted.date,
+          to: addDays(wanted.date, DAYS_TO_SEARCH - 1),
+          near: wanted.time,
+        });
+        await api<Opening[]>(`${base}/openings?${query}`).then(setOpenings, () => {});
+      }
+      throw error;
+    }
+  };
+  return { openings, attempt, forget: () => setOpenings(null) };
+}
+
+function Openings({ list, date, onPick }: { list: Opening[] | null; date: string; onPick: (date: string, time: string) => void }) {
+  if (!list) return null;
+  if (list.length === 0) return <p className="quiet">2 週間先まで、空いている時間がありません。</p>;
+  return (
+    <div className="inline openings">
+      <span className="quiet">近くの空き</span>
+      {list.map(({ startsAt, staff }) => {
+        const day = startsAt.slice(0, 10);
+        return (
+          <button key={startsAt} type="button" onClick={() => onPick(day, timeOf(startsAt))}>
+            {day === date ? "" : dayLabel(day)}
+            {timeOf(startsAt)}（{staff.map((s) => s.name).join("、")}）
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function StaffSelect(props: { config: ShopConfig; value: string; onChange: (id: string) => void; anyone: string }) {
   return (
     <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
@@ -196,22 +276,27 @@ function StaffSelect(props: { config: ShopConfig; value: string; onChange: (id: 
   );
 }
 
-function AddBooking({ base, config, date, onDone, onClose }: PanelProps & { date: string }) {
-  const [form, setForm] = useState({ menuId: config.menus[0]?.id ?? "", staffId: "", date, time: "10:00", name: "", phone: "" });
+function AddBooking({ base, config, date, onDate, onDone, onClose }: DatedPanelProps) {
+  const [form, setForm] = useState({ menuId: config.menus[0]?.id ?? "", staffId: "", time: "10:00", name: "", phone: "" });
   const { busy, problem, run } = useAction();
-  const set = (part: Partial<typeof form>) => setForm({ ...form, ...part });
+  const { openings, attempt, forget } = useOpenings(base);
+  const set = (part: Partial<typeof form>) => {
+    setForm({ ...form, ...part });
+    forget();
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const { menuId, staffId, name, phone } = form;
-    const body = { menuId, staffId: staffId || undefined, startsAt: `${form.date}T${form.time}`, name, phone };
-    if (await run(() => api(`${base}/bookings`, "POST", body))) onDone();
+    const body = { menuId, staffId: staffId || undefined, startsAt: `${date}T${form.time}`, name, phone };
+    const wanted = { menuId, staffId, date, time: form.time };
+    if (await run(() => attempt(wanted, () => api(`${base}/bookings`, "POST", body)))) onDone();
   };
   return (
     <form className="panel" onSubmit={submit}>
       <h2>予約を入れる</h2>
       <div className="grid">
         <Field label="日">
-          <input type="date" required value={form.date} onChange={(e) => set({ date: e.target.value })} />
+          <input type="date" required value={date} onChange={(e) => e.target.value && onDate(e.target.value)} />
         </Field>
         <Field label="時刻">
           <TimeSelect value={form.time} onChange={(time) => set({ time })} to={1410} />
@@ -236,6 +321,14 @@ function AddBooking({ base, config, date, onDone, onClose }: PanelProps & { date
         </Field>
       </div>
       <Problem text={problem} />
+      <Openings
+        list={openings}
+        date={date}
+        onPick={(day, time) => {
+          onDate(day);
+          set({ time });
+        }}
+      />
       <div className="inline">
         <button className="primary" disabled={busy}>
           予約を入れる
@@ -285,18 +378,24 @@ function AddBlock({ base, config, date, onDone, onClose }: PanelProps & { date: 
   );
 }
 
-function EditBooking({ base, config, booking, onDone, onClose }: PanelProps & { booking: Booking }) {
+function EditBooking({ base, config, booking, date, onDate, onDone, onClose }: DatedPanelProps & { booking: Booking }) {
   const [form, setForm] = useState({
-    date: booking.startsAt.slice(0, 10),
     time: timeOf(booking.startsAt),
-    staffId: booking.staffId,
+    // Someone who has left the shop cannot keep the booking when it is changed.
+    staffId: config.staff.some((s) => s.id === booking.staffId) ? booking.staffId : "",
   });
   const { busy, problem, run } = useAction();
+  const { openings, attempt, forget } = useOpenings(base);
+  const set = (part: Partial<typeof form>) => {
+    setForm({ ...form, ...part });
+    forget();
+  };
   const path = `${base}/bookings/${booking.bookingId}`;
   const move = async (event: FormEvent) => {
     event.preventDefault();
-    const body = { startsAt: `${form.date}T${form.time}`, staffId: form.staffId || null };
-    if (await run(() => api(path, "PATCH", body))) onDone();
+    const body = { startsAt: `${date}T${form.time}`, staffId: form.staffId || null };
+    const wanted = { ...form, date, menuId: booking.menuId, bookingId: booking.bookingId };
+    if (await run(() => attempt(wanted, () => api(path, "PATCH", body)))) onDone();
   };
   const cancel = async () => {
     if (!confirm(`${booking.name} 様の予約を取り消しますか。元には戻せません。`)) return;
@@ -306,21 +405,29 @@ function EditBooking({ base, config, booking, onDone, onClose }: PanelProps & { 
     <form className="panel" onSubmit={move}>
       <h2>{booking.name} 様</h2>
       <p>
-        {booking.menuName}、{timeOf(booking.startsAt)}〜{timeOf(booking.endsAt)}、担当 {booking.staffName}
+        {booking.menuName}、{dayLabel(booking.startsAt.slice(0, 10))}{timeOf(booking.startsAt)}〜{timeOf(booking.endsAt)}、担当 {booking.staffName}
         {booking.staffRequested ? "（指名）" : ""}、<a href={`tel:${booking.phone}`}>{phoneLabel(booking.phone)}</a>
       </p>
       <div className="grid">
         <Field label="日">
-          <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          <input type="date" required value={date} onChange={(e) => e.target.value && onDate(e.target.value)} />
         </Field>
         <Field label="時刻">
-          <TimeSelect value={form.time} onChange={(time) => setForm({ ...form, time })} to={1410} />
+          <TimeSelect value={form.time} onChange={(time) => set({ time })} to={1410} />
         </Field>
         <Field label="担当">
-          <StaffSelect config={config} value={form.staffId} onChange={(staffId) => setForm({ ...form, staffId })} anyone="空いている人" />
+          <StaffSelect config={config} value={form.staffId} onChange={(staffId) => set({ staffId })} anyone="空いている人" />
         </Field>
       </div>
       <Problem text={problem} />
+      <Openings
+        list={openings}
+        date={date}
+        onPick={(day, time) => {
+          onDate(day);
+          set({ time });
+        }}
+      />
       <div className="inline">
         <button className="primary" disabled={busy}>
           変更する

@@ -1,3 +1,5 @@
+import type { Booking } from "./types";
+
 /** Digits of a Japanese phone number, or null if it cannot be one. */
 export function normalizePhone(value: string): string | null {
   const compact = value.normalize("NFKC").replace(/[\s\-‐‑‒–—―−ー()]/g, "");
@@ -24,4 +26,9 @@ export function normalizeName(value: string): string | null {
 export function sameName(a: string, b: string): boolean {
   if (a.replaceAll(" ", "") === b.replaceAll(" ", "")) return true;
   return (!a.includes(" ") && b.startsWith(`${a} `)) || (!b.includes(" ") && a.startsWith(`${b} `));
+}
+
+/** What a customer's own screen shows of a booking. */
+export function customerView({ bookingId, startsAt, endsAt, menuName, staffName, name }: Booking) {
+  return { bookingId, startsAt, endsAt, menuName, staffName, name };
 }
