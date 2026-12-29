@@ -17,6 +17,7 @@ The shop, people and phone numbers in the pictures and examples are made up.
 ## What it does
 
 - **Books, changes and cancels by voice.** The caller can interrupt or correct themselves, as with a person.
+- **Shows the result.** When the call ends, the page says what was booked. The caller's upcoming bookings are listed there and can be cancelled.
 - **Never double-books.** Ordinary code decides which times are free, not the AI. Simultaneous calls cannot take the same slot.
 - **Fits how a salon works.** While one customer's color sets, the same stylist can take another.
 - **Works with Google Calendar.** Bookings appear in each staff member's calendar, and other plans there close that time.

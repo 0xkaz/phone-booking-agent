@@ -41,7 +41,8 @@ flowchart LR
 2. The Worker checks the login, finds the shop by its token in D1 and passes the WebSocket to the shop's Durable Object.
 3. The object checks the limits and opens a second WebSocket to Soniox Omnio.
 4. Omnio calls the tools in `src/call/tools.ts`, which run in the same object as the bookings.
-5. What was said, the tool calls, the caller's Google account and how the call ended are stored as text. Sound is not stored.
+5. After each tool call the page is told what has come of the call, and shows it when the call ends.
+6. What was said, the tool calls, the caller's Google account and how the call ended are stored as text. Sound is not stored.
 
 The conversation (`src/call/session.ts`) does not know how the caller is connected. It talks to a `CallLine` (`src/call/line.ts`), which carries sound both ways, stops playback on interruption, starts and ends the call, and gives the caller's number if known. The browser is one line, `src/call/web-line.ts`; a phone network is added by writing another.
 
@@ -55,7 +56,11 @@ Omnio is billed by the minute, so the server limits its use. All limits can be c
 | `maxCallsPerDay` | Calls to the shop in a day, by everybody | Set per shop |
 | `maxCallMinutes` | Length of a call | Set per shop |
 
-A day starts at midnight on the shop's clock. Calls that never reached Omnio do not count towards an account's limit. Calls refused at a limit are kept in the usage log, and count towards none. When a call cannot be answered, the page shows the shop's phone number.
+A day starts at midnight on the shop's clock. Calls that never reached Omnio do not count towards an account's limit. Calls refused at a limit are kept in the usage log, and count towards none. When a call cannot be answered, the page shows the shop's phone number, except for the public shop (`PUBLIC_SHOP`), which exists only for trying the service.
+
+### A caller's own bookings
+
+The call page lists the upcoming bookings made in calls with the signed-in Google account, and can cancel them. The shop gets the same notification as for a cancellation by phone. Bookings entered by the shop belong to no account, so they do not appear there.
 
 ## How booking works
 
@@ -65,6 +70,8 @@ Each shop is one Durable Object (`src/shop.ts`) with its own SQLite database, so
 - **Overlap.** A phase is `active` or `wait`. With `allowOverlap` on, another customer can be served during a `wait`. Two active phases never share a slot; a unique index enforces this as well.
 - **Hold, then confirm.** `hold` reserves a slot while the details are read back and expires after `holdMinutes`. `confirm` checks hours and blocks again. Repeating either request does not create a second booking.
 - **Change.** The move happens in one step. If the new time is taken, the old booking stays.
+- **The shop's own entries.** `minLeadMinutes` binds callers only. On the admin screens a visit can be entered in the slot that is running, and changed or cancelled until it ends. A refused time comes with the reason and the nearest openings.
+- **New settings** never remove bookings. Before saving, the admin screens list the bookings that would be left on a closed day, outside working hours or without their staff member.
 - **Matching a caller.** `lookup` needs the phone number, the name and the start time to all match. It does not say which was wrong and stops after three misses in a call. `change` and `cancel` need the booking id that only `confirm` and `lookup` return.
 - **Names** are stored as katakana readings, because speech gives a sound and not a spelling.
 - **Blocks** close time for one staff member or the whole shop. Plans in a linked Google calendar are stored as blocks.
