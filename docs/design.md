@@ -87,6 +87,10 @@ An admin connects a Google account in the settings and chooses a calendar for ea
 - **When.** The calendars are read every 5 minutes, and once more just before a slot is held, confirmed or changed. That last look takes 3 seconds at most. If Google does not answer in time, the previous reading counts.
 - **Failures.** Bookings keep working without Google. What could not be written is tried again, and the settings show the problem.
 
+## Mail to customers
+
+When a booking is made, moved or cancelled, by phone, on the call page or by the shop, the Google account it was made with gets one mail (`src/mail.ts`, [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)). A call sends its mails when it ends, one per booking. Bookings entered by the shop have no address, and past ones are left out. A mail that fails is logged and not repeated; the booking stands.
+
 ## Notifications
 
 Each admin can turn on notifications per browser. When a call ends with a booking, a change, a cancellation or a message, the shop's Durable Object sends it by Web Push (`src/push.ts`), which also arrives while the admin screens are closed. On an iPhone, add the admin page to the Home Screen first.

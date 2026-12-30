@@ -48,7 +48,7 @@ npm run dev
    npx wrangler deploy
    ```
 
-   `VAPID_KEY` は通知の署名に使います。鍵を変えると、通知の登録がすべて無効になります。`wrangler.jsonc` の `PUBLIC_URL` には、サイトのアドレスを書きます。
+   `VAPID_KEY` は通知の署名に使います。鍵を変えると、通知の登録がすべて無効になります。`wrangler.jsonc` の `PUBLIC_URL` にはサイトのアドレスを、`MAIL_DOMAIN` には[送信用に登録したドメイン](https://developers.cloudflare.com/email-service/get-started/send-emails/)を書きます。客へのメールには Workers Paid の契約が要ります。
 
 4. カレンダーの同期を使うには、OAuth クライアントと同じプロジェクトで [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) を有効にします。カレンダーをつなぐときは、予定とカレンダーの一覧の権限を求めます。公開ステータスが「テスト中」の間は、[登録したテストユーザー](https://support.google.com/cloud/answer/15549945)だけがつなげて、7 日で切れます。続けて使うには、アプリを公開します。Google の確認が済むまでは、つなぐときに警告が出て、使える人数にも上限があります。
 

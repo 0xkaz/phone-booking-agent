@@ -48,7 +48,7 @@ npm run dev
    npx wrangler deploy
    ```
 
-   `VAPID_KEY` signs notifications. Keep it: a new key ends every subscription. Set `PUBLIC_URL` in `wrangler.jsonc` to the address of the site.
+   `VAPID_KEY` signs notifications. Keep it: a new key ends every subscription. Set `PUBLIC_URL` in `wrangler.jsonc` to the address of the site, and `MAIL_DOMAIN` to a domain [set up for sending](https://developers.cloudflare.com/email-service/get-started/send-emails/). Mail to customers needs the Workers Paid plan.
 
 4. To use the calendar sync, enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in the project of the OAuth client. Connecting a calendar asks for access to events and the list of calendars. While the app is in *Testing*, only [listed test users](https://support.google.com/cloud/answer/15549945) can grant this, and the access ends after 7 days, so publish the app for lasting use. Until Google has verified it, a warning appears when connecting, and the number of users is limited.
 

@@ -31,9 +31,12 @@
   // PUBLIC_SHOP is the id of the shop that /try leads to.
   "vars": {
     "PUBLIC_SHOP": "sample",
+    // A domain set up for sending mail. Customers get notices about their bookings from it.
+    "MAIL_DOMAIN": "mail.0xkaz.com",
     "PUBLIC_URL": "https://phone-booking-agent.0xkaz.com",
     "OMNIO_URL": "https://interactions-rt.soniox.com/v1/interactions-websocket"
   },
+  "send_email": [{ "name": "EMAIL" }],
   // Keys shared by all services of the account. They are read with `await env.NAME.get()`.
   "secrets_store_secrets": [
     {

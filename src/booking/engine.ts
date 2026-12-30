@@ -404,6 +404,23 @@ export class BookingEngine {
       .map((row) => toBooking(row, config));
   }
 
+  getBooking(bookingId: string): Booking | null {
+    const config = this.getConfig();
+    const row = this.byId(bookingId);
+    return config && row && row.status !== "held" ? toBooking(row, config) : null;
+  }
+
+  /** The Google account whose call a booking was made in. Bookings entered by the shop have none. */
+  accountOf(bookingId: string): string | null {
+    const row = this.sql
+      .exec<{ account: string | null }>(
+        "SELECT calls.account FROM bookings JOIN calls ON calls.id = bookings.call_id WHERE bookings.id = ?",
+        bookingId,
+      )
+      .toArray()[0];
+    return row?.account ?? null;
+  }
+
   /** Upcoming bookings that new settings would leave on a closed day, outside working hours or without their staff member. */
   strandedBy(next: ShopConfig): Result<Booking[]> {
     let problem: string | null;

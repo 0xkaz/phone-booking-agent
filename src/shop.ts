@@ -17,8 +17,9 @@ import { CallLog } from "./call/log";
 import { noticeOf } from "./call/notice";
 import type { Refusal } from "./call/records";
 import { CallSession } from "./call/session";
-import { BookingTools } from "./call/tools";
+import { BookingTools, type CallChange } from "./call/tools";
 import { WebLine } from "./call/web-line";
+import { mailCustomers, type BookingMail } from "./mail";
 import { notifyAdmins } from "./push";
 
 export const CALLER_ACCOUNT = "X-Caller-Account";
@@ -66,10 +67,20 @@ export class Shop extends DurableObject<Env> {
   }
   async change(request: ChangeRequest) {
     await this.calendar.lastLook();
-    return this.synced(this.engine.change(request, "shop"));
+    const before = this.engine.getBooking(request.bookingId);
+    const changed = this.synced(this.engine.change(request, "shop"));
+    if (changed.ok && before && (["startsAt", "staffId", "menuId"] as const).some((k) => before[k] !== changed.value[k])) {
+      this.tellCustomers([{ kind: "changed", booking: changed.value }], null);
+    }
+    return changed;
   }
   cancel(bookingId: string) {
-    return this.synced(this.engine.cancel(bookingId, "shop"));
+    const before = this.engine.getBooking(bookingId);
+    const cancelled = this.synced(this.engine.cancel(bookingId, "shop"));
+    if (cancelled.ok && before?.status === "confirmed") {
+      this.tellCustomers([{ kind: "cancelled", booking: cancelled.value }], null);
+    }
+    return cancelled;
   }
   /** Openings for the shop's own use. */
   openingsForShop(query: OpeningsQuery) {
@@ -88,7 +99,9 @@ export class Shop extends DurableObject<Env> {
     const cancelled = this.synced(this.engine.cancel(bookingId));
     const config = this.engine.getConfig();
     if (cancelled.ok && config) {
-      const notice = noticeOf(config, [{ kind: "cancelled", booking: cancelled.value }], "#schedule");
+      const changes: CallChange[] = [{ kind: "cancelled", booking: cancelled.value }];
+      this.tellCustomers(changes, account);
+      const notice = noticeOf(config, changes, "#schedule");
       if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
     }
     return cancelled;
@@ -114,6 +127,18 @@ export class Shop extends DurableObject<Env> {
     this.engine.releaseHold(callId);
     return this.synced(booking);
   }
+  /** Mails the account that made each booking or, when the shop entered it, the caller who changed it. */
+  private tellCustomers(changes: CallChange[], caller: string | null): void {
+    const config = this.engine.getConfig();
+    const mails = changes.flatMap((change): BookingMail[] => {
+      if (change.kind === "message") return [];
+      const to = this.engine.accountOf(change.booking.bookingId) ?? caller;
+      return to ? [{ to, kind: change.kind, booking: change.booking }] : [];
+    });
+    const shopId = this.ctx.id.name;
+    if (config && shopId && mails.length > 0) this.ctx.waitUntil(mailCustomers(mails, shopId, config, this.env));
+  }
+
   /** Brings the calendars up to date after a booking has changed, without waiting for it. */
   private synced<T>(result: Result<T>): Result<T> {
     if (result.ok) this.ctx.waitUntil(this.calendar.sync());
@@ -236,6 +261,7 @@ export class Shop extends DurableObject<Env> {
       onEnd: () => {
         this.engine.releaseHold(callId);
         if (tools.changes.length > 0) this.ctx.waitUntil(this.calendar.sync());
+        this.tellCustomers(tools.changes, line.account);
         const notice = noticeOf(config, tools.changes, `#calls/${callId}`);
         if (notice) this.ctx.waitUntil(notifyAdmins(notice, this.env));
       },
