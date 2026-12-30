@@ -43,7 +43,7 @@ export function contentOf({ kind, booking }: BookingMail, shop: string, page: st
     `担当：${booking.staffName}`,
     `名前：${booking.name} 様`,
     "",
-    ...(kind === "cancelled" ? ["もう一度予約するとき"] : ["予約の確認と取り消し"]),
+    kind === "cancelled" ? "予約の一覧" : "予約の確認と取り消し",
     page,
     "",
     ...(trial ? ["この店は、試すための実在しない店です。実際のサービスは受けられません。", ""] : []),
