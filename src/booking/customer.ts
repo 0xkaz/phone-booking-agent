@@ -4,7 +4,8 @@ import type { Booking } from "./types";
 export function normalizePhone(value: string): string | null {
   const compact = value.normalize("NFKC").replace(/[\s\-‐‑‒–—―−ー()]/g, "");
   const digits = compact.replace(/^\+81(0?)/, "0");
-  return /^0\d{9,10}$/.test(digits) ? digits : null;
+  // Mobile and IP phone numbers have 11 digits, others 10. 060 is a mobile prefix too, but also how Osaka numbers can begin.
+  return /^0([5789]0\d{8}|60\d{7,8}|(?![5-9]0)\d{9})$/.test(digits) ? digits : null;
 }
 
 /**

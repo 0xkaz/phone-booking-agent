@@ -195,7 +195,7 @@ export function toolDefinitions(config: ShopConfig, callerNumber: string | null)
   const staff = { type: "string", enum: staffIds, description: "Only when the caller asks for this person" };
   const who = {
     name: { type: "string", description: "Reading of the caller's name in katakana, family name first, e.g. ヤマダ ハナコ" },
-    phone: { type: "string", description: "Phone number, digits only: 10 or 11 digits starting with 0" },
+    phone: { type: "string", description: "Phone number, digits only, every digit the caller said: 11 digits if it starts with 050, 060, 070, 080 or 090, otherwise 10" },
   };
   const whoRequired = callerNumber ? ["name"] : ["name", "phone"];
   const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[]) => ({

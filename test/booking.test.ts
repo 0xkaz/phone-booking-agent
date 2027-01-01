@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { normalizePhone } from "../src/booking/customer";
 import { TUESDAY, hanako, taro, unwrap, withEngine } from "./sample";
 
 const at = (time: string) => `${TUESDAY}T${time}`;
 const claims = (storage: DurableObjectStorage) =>
   storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM claims").one().n;
+
+it("accepts phone numbers of every kind", () => {
+  // Sample data.
+  for (const phone of ["03-0000-0000", "0466-00-0000", "0120-000-000", "0800-000-0000", "050-0000-0000", "060-0000-0000"]) {
+    expect(normalizePhone(phone)).toBe(phone.replaceAll("-", ""));
+  }
+  expect(normalizePhone("+81 90 0000 0001")).toBe("09000000001");
+});
 
 describe("hold and confirm", () => {
   it("books what was held", () =>
@@ -79,7 +88,10 @@ describe("hold and confirm", () => {
     withEngine(({ engine }) => {
       const { holdId } = unwrap(engine.hold({ callId: "c1", menuId: "cut", startsAt: at("10:00") }));
       expect(engine.confirm({ holdId, ...hanako, name: "佐藤花子" })).toMatchObject({ error: "invalid_name" });
-      expect(engine.confirm({ holdId, ...hanako, phone: "0900" })).toMatchObject({ error: "invalid_phone" });
+      // Sample data. The second has lost a digit, which is easy to miss in a row of zeros.
+      for (const phone of ["0900", "0900000001", "03000000001"]) {
+        expect(engine.confirm({ holdId, ...hanako, phone })).toMatchObject({ error: "invalid_phone" });
+      }
       expect(engine.confirm({ holdId, ...hanako }).ok).toBe(true);
     }));
 });

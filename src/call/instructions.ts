@@ -17,8 +17,8 @@ export function instructions(config: ShopConfig, callerNumber: string | null): s
   const staff = config.staff.map((s) => `- ${s.name} (staff_id ${s.id})`);
   const phone = callerNumber
     ? `The call comes from ${callerNumber}; ask whether to use that number.`
-    : `A phone number has 10 or 11 digits and starts with 0; if what you heard does not,
-   ask for it again right away.`;
+    : `A phone number starts with 0 and has 11 digits if it starts with 050, 060, 070, 080 or 090,
+   and 10 otherwise; if what you heard does not, ask for it again right away.`;
 
   return `# ${config.name} phone line
 
